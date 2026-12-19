@@ -555,7 +555,10 @@ export async function analyseReference(
   }
   if (!exactFont && !createdFont) notes.push(`Não encontrei a fonte exata (a mais parecida: ${top.family}, ${Math.round(top.score * 100)}%).`);
 
-  const emphasisFonts = emphTargets.length
+  // Palavra-chave só de outra cor (mesma fonte): não é preciso procurar outra fonte.
+  const emphasisFonts = colorKeyword && emphTargets.length
+    ? [top]
+    : emphTargets.length
     ? (
         await identifyFont(emphTargets.slice(0, 5), {
           italic: vision.emphasis?.italic ?? null,

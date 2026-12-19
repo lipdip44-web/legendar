@@ -47,18 +47,22 @@ export interface MatchOpts {
   extra?: { family: string; weight: number; italic: boolean }[];
   /** Quantas variantes passam do pré-filtro para a comparação completa */
   shortlist?: number;
+  /** Máximo de pesos testados por família e estilo (rapidez) */
+  maxWeights?: number;
   onProgress?: (done: number, total: number) => void;
 }
 
 /** Variantes de uma família a testar (pesos perto da pista, itálico conforme pedido). */
 function variantsOf(def: FontDef, opts: MatchOpts): { def: FontDef; weight: number; italic: boolean }[] {
   const out: { def: FontDef; weight: number; italic: boolean }[] = [];
+  const maxW = opts.maxWeights ?? 3;
   const pick = (list: number[]) => {
-    if (!opts.weightHint || list.length <= 3) return list;
+    if (list.length <= maxW) return list;
+    const hint = opts.weightHint ?? 600;
     return list
       .slice()
-      .sort((a, b) => Math.abs(a - opts.weightHint!) - Math.abs(b - opts.weightHint!))
-      .slice(0, 3);
+      .sort((a, b) => Math.abs(a - hint) - Math.abs(b - hint))
+      .slice(0, maxW);
   };
   if (opts.italic !== true || !def.italics.length) for (const w of pick(def.weights)) out.push({ def, weight: w, italic: false });
   if (opts.italic !== false) for (const w of pick(def.italics)) out.push({ def, weight: w, italic: true });
@@ -74,13 +78,13 @@ async function loadAll(vs: { def: FontDef; weight: number; italic: boolean }[], 
     while (i < vs.length) {
       const k = i++;
       const v = vs[k];
-      const t = new Promise<void>((r) => setTimeout(r, 12000));
+      const t = new Promise<void>((r) => setTimeout(r, 6000));
       await Promise.race([ensureFont(v.def.family, v.weight, v.italic), t]);
       if (document.fonts.check(fontString(v.def.family, v.weight, 20, v.italic))) ok.add(k);
       onProgress?.(++done, vs.length);
     }
   };
-  await Promise.all(Array.from({ length: 8 }, worker));
+  await Promise.all(Array.from({ length: 12 }, worker));
   return vs.filter((_, k) => ok.has(k));
 }
 

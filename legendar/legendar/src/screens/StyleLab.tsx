@@ -47,6 +47,12 @@ export function StyleLab() {
   const geminiRef = useRef(false);
   const [progress, setProgress] = useState<{ msg: string; frac?: number } | null>(null);
   const t0 = useRef(0);
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (phase.kind !== 'analyzing' && phase.kind !== 'loading') return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [phase.kind]);
 
   // Prepara já as fontes e o OCR em segundo plano (a análise fica mais rápida).
   useEffect(() => {
@@ -202,6 +208,9 @@ export function StyleLab() {
                 ]}
                 current={phase.kind === 'loading' ? 'loading' : phase.step === 'glyphs' ? 'font' : phase.step}
               />
+              {phase.kind === 'analyzing' && (
+                <TotalProgress step={phase.step} frac={progress?.frac} start={t0.current} now={now} />
+              )}
               {phase.kind === 'analyzing' && progress && (
                 <div className="lab-progress">
                   <span>{progress.msg}</span>
@@ -343,6 +352,47 @@ export function StyleLab() {
         </div>
       )}
     </>
+  );
+}
+
+// Peso aproximado de cada etapa no tempo total (a identificação das fontes é a mais longa).
+const STEP_SPAN: Record<string, [number, number]> = {
+  detect: [0, 0.12],
+  ai: [0.12, 0.3],
+  vision: [0.12, 0.3],
+  colors: [0.3, 0.33],
+  font: [0.33, 0.85],
+  glyphs: [0.85, 0.92],
+  motion: [0.92, 0.99],
+  done: [1, 1],
+};
+const mmss = (ms: number) => {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/** Barra total + tempo decorrido + estimativa do que falta. */
+function TotalProgress({ step, frac, start, now }: { step: string; frac?: number; start: number; now: number }) {
+  const [a, b] = STEP_SPAN[step] ?? [0, 0.1];
+  const inStep = step === 'font' && frac !== undefined ? Math.min(1, frac) * 0.5 : 0.3;
+  // Só anda para a frente (as sub-etapas recomeçam a contagem, a barra não).
+  const best = useRef({ start: 0, v: 0 });
+  if (best.current.start !== start) best.current = { start, v: 0 };
+  best.current.v = Math.max(best.current.v, Math.min(0.99, a + (b - a) * inStep));
+  const total = best.current.v;
+  const elapsed = now - start;
+  // Estimativa: pelo ritmo até agora (só depois de alguns segundos, para não dar números loucos).
+  const left = elapsed > 8000 && total > 0.08 ? (elapsed / total) * (1 - total) : null;
+  return (
+    <div className="lab-total">
+      <div className="bar">
+        <i style={{ width: `${Math.round(total * 100)}%` }} />
+      </div>
+      <div className="lab-time">
+        <span>{Math.round(total * 100)}% · {mmss(elapsed)}</span>
+        <span>{left !== null ? `faltam cerca de ${left < 60000 ? `${Math.max(5, Math.round(left / 5000) * 5)} s` : `${Math.round(left / 60000)} min`}` : 'normalmente 1 a 3 minutos'}</span>
+      </div>
+    </div>
   );
 }
 
