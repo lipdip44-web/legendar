@@ -4,9 +4,9 @@ import { normalizeStyle } from '../captions/presets';
 import type { CaptionStyle } from '../types';
 import { canvasToDataUrl, MediaError, openInput } from '../media/probe';
 import { colorDist, hexToRgb, kmeans, luminance, refineColor, rgbToHex, saturation, snapColor, type RGB } from './colors';
-import { matchFont, type FontCandidate } from './fontMatch';
+import { matchFont, splitWords, type FontCandidate, type MatchTarget } from './fontMatch';
 import { analyseMotion } from './motion';
-import { clampBox, colorMask, denoise, dilate, maskBounds, padBox, rowRuns, samplePixels, toImg, type Box, type Img } from './raster';
+import { clampBox, colorMask, components, denoise, dilate, maskBounds, maskOf, padBox, rowRuns, samplePixels, toImg, unionOf, type Box, type Img } from './raster';
 
 /** Resposta do modelo de visão (ver api/vision.ts). Todos os campos são opcionais por segurança. */
 export interface VisionAnalysis {
@@ -22,6 +22,9 @@ export interface VisionAnalysis {
   shadow?: { present?: boolean; color?: string; soft?: boolean };
   highlight?: { type?: 'none' | 'color' | 'box' | 'scale'; color?: string; textColorOnBox?: string };
   lineBackground?: { present?: boolean; color?: string; opacity?: number };
+  emphasis?: { present?: boolean; fontCategory?: FontCategory; fontGuesses?: string[]; italic?: boolean; weight?: number; sizeRatio?: number; color?: string };
+  align?: 'left' | 'center';
+  partialWords?: boolean;
   maxWordsVisible?: number;
   maxLines?: number;
   punctuation?: boolean;
@@ -44,6 +47,7 @@ export interface AnalysisFrame {
 export interface AnalysisResult {
   style: CaptionStyle;
   fonts: FontCandidate[];
+  emphasisFonts: FontCandidate[];
   /** Frame de referência com a legenda, para comparação lado a lado */
   reference: { dataUrl: string; lines: string[]; highlighted: string | null; box: [number, number, number, number] };
   notes: string[];
@@ -196,65 +200,163 @@ export async function analyseReference(
   let strokeRgb: RGB = hexToRgb(vision.stroke?.color ?? '') ?? [0, 0, 0];
   if (strokePresent) strokeRgb = snapColor(refineColor(allPx, strokeRgb, 60) ?? strokeRgb);
 
-  // ---------- 3. Máscara do texto, linhas e fonte ----------
+  // ---------- 3. Máscara do texto, linhas, palavras e fontes ----------
   onStep('font');
-  const glyphColors = [textRgb, ...(hlType === 'color' && hlRgb ? [hlRgb] : []), ...(boxTextRgb ? [boxTextRgb] : [])];
+  const emphGuess = hexToRgb(vision.emphasis?.color ?? '');
+  const emphRgb = emphGuess && colorDist(emphGuess, textRgb) > 60 ? snapColor(refineColor(allPx, emphGuess, 60) ?? emphGuess) : null;
+  const glyphColors = [textRgb, ...(hlType === 'color' && hlRgb ? [hlRgb] : []), ...(boxTextRgb ? [boxTextRgb] : []), ...(emphRgb ? [emphRgb] : [])];
   const TOL = 58;
-  type LineTarget = { mask: Uint8Array; w: number; box: Box; text: string; frameH: number; obsIdx: number };
-  const targets: LineTarget[] = [];
-  const blockCenters: number[] = [];
+
+  type LineObs = { mask: Uint8Array; w: number; box: Box; obsIdx: number; frameH: number; words: { text: string; emph: boolean }[]; core: Box };
+  const lineObs: LineObs[] = [];
+  const blockCenters: { x: number; y: number }[] = [];
+  const alignVotes = { left: 0, center: 0 };
   let maxLineFrac = 0;
+  const tols: number[] = [];
 
   for (let oi = 0; oi < obs.length; oi++) {
     const o = obs[oi];
-    const { mask: raw, w, h } = colorMask(o.img, o.box, glyphColors, TOL);
+    // Se o fundo for parecido com a cor do texto (ex.: texto branco sobre roupa branca),
+    // aperta a tolerância para não contar o fundo como letras.
+    let tol = TOL;
+    let { mask: raw, w, h } = colorMask(o.img, o.box, glyphColors, tol);
+    let cover = raw.reduce((a, b) => a + b, 0) / raw.length;
+    for (const t of [40, 28, 20]) {
+      if (cover <= 0.32) break;
+      tol = t;
+      ({ mask: raw, w, h } = colorMask(o.img, o.box, glyphColors, tol));
+      cover = raw.reduce((a, b) => a + b, 0) / raw.length;
+    }
+    // Remove "manchas" grandes (fundo) e pontos soltos: as letras são componentes médios.
     const mask = denoise(raw, w, h, Math.max(6, Math.round(o.img.h * 0.00004 * o.img.w * 0.2)));
+    removeLarge(mask, w, h, Math.round(h * h * 1.2));
+    tols.push(tol);
     const runs = rowRuns(mask, w, h);
     const bounds = maskBounds(mask, w, h);
     if (!bounds || !runs.length) continue;
-    blockCenters.push((o.box.y0 + (bounds.y0 + bounds.y1) / 2) / o.img.h);
 
-    // Emparelha faixas detetadas com as linhas lidas (por ordem).
     const n = Math.min(runs.length, o.lines.length);
     const useRuns = runs.length === o.lines.length ? runs : runs.slice().sort((a, b) => b.y1 - b.y0 - (a.y1 - a.y0)).slice(0, n).sort((a, b) => a.y0 - b.y0);
+    const lineBoxes: Box[] = [];
+    const comps = components(mask, w, h);
     for (let li = 0; li < n; li++) {
       const r = useRuns[li];
-      const lb = maskBounds(mask, w, h, { x0: 0, y0: r.y0, x1: w, y1: r.y1 });
+      // Cada letra pertence à linha onde está o seu centro; a caixa usa a letra inteira
+      // (não corta ascendentes nem descendentes, nem apanha letras da linha vizinha).
+      const core: Box = { x0: 0, y0: r.y0, x1: w, y1: r.y1 };
+      const lb = unionOf(comps, core);
       if (!lb) continue;
-      targets.push({ mask, w, box: lb, text: o.lines[li], frameH: o.img.h, obsIdx: oi });
+      lineBoxes.push(lb);
+      const words = o.lines[li]
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((t) => ({ text: t.replace(/\*/g, ''), emph: /\*/.test(t) }));
+      lineObs.push({ mask: maskOf(comps, mask, w, core), w, box: lb, obsIdx: oi, frameH: o.img.h, words, core });
       maxLineFrac = Math.max(maxLineFrac, (lb.x1 - lb.x0) / o.img.w);
     }
+    if (lineBoxes.length) {
+      const left = Math.min(...lineBoxes.map((b) => b.x0));
+      const right = Math.max(...lineBoxes.map((b) => b.x1));
+      blockCenters.push({ x: (o.box.x0 + (left + right) / 2) / o.img.w, y: (o.box.y0 + (bounds.y0 + bounds.y1) / 2) / o.img.h });
+      if (lineBoxes.length >= 2) {
+        const lefts = lineBoxes.map((b) => b.x0);
+        const centers = lineBoxes.map((b) => (b.x0 + b.x1) / 2);
+        const spread = (a: number[]) => Math.max(...a) - Math.min(...a);
+        const widthDiff = spread(lineBoxes.map((b) => b.x1 - b.x0));
+        // Só dá para decidir quando as linhas têm larguras diferentes.
+        if (widthDiff > w * 0.06) {
+          if (spread(lefts) < spread(centers) * 0.5) alignVotes.left++;
+          else if (spread(centers) < spread(lefts) * 0.5) alignVotes.center++;
+        }
+      }
+    }
   }
-  if (!targets.length) throw new MediaError('Não consegui isolar as letras da legenda. Experimenta outro frame ou marca a legenda à mão.');
+  if (!lineObs.length) throw new MediaError('Não consegui isolar as letras da legenda. Experimenta outro frame ou marca a legenda à mão.');
 
-  // Usa as linhas mais longas (melhor sinal para a forma das letras).
-  const best = targets.slice().sort((a, b) => b.text.length - a.text.length).slice(0, 3);
-  const italic = vision.italic ?? false;
-  const fonts = await matchFont(best, {
-    italic,
-    guesses: (vision.fontGuesses ?? []).filter((g) => !!findFont(g)),
-    category: vision.fontCategory,
-    weightHint: vision.fontWeight,
-  });
+  // Divide cada linha em palavras e separa palavras normais das palavras-chave.
+  const mainTargets: (MatchTarget & { frameH: number })[] = [];
+  const emphTargets: (MatchTarget & { frameH: number })[] = [];
+  const hasEmphasis = (vision.emphasis?.present ?? false) || lineObs.some((l) => l.words.some((x) => x.emph));
+  for (const l of lineObs) {
+    // Separa as palavras pelos maiores espaços dentro da faixa central da linha e depois
+    // recupera cada palavra completa pelas letras cujo centro cai nessa coluna.
+    const coreBox = { x0: l.box.x0, y0: l.core.y0, x1: l.box.x1, y1: l.core.y1 };
+    const split = hasEmphasis ? splitWords(l.mask, l.w, coreBox, l.words.length) : null;
+    const boxes = split
+      ? split.map((b, i) => {
+          const left = i === 0 ? l.box.x0 : (split[i - 1].x1 + b.x0) / 2;
+          const right = i === split.length - 1 ? l.box.x1 : (b.x1 + split[i + 1].x0) / 2;
+          return unionOf(components(l.mask, l.w, l.mask.length / l.w), { x0: left, y0: 0, x1: right, y1: l.mask.length / l.w }) ?? b;
+        })
+      : null;
+    if (boxes) {
+      // Junta palavras normais seguidas num só alvo (mais letras → comparação mais fiável).
+      let run: { boxes: Box[]; text: string[] } = { boxes: [], text: [] };
+      const flushRun = () => {
+        if (!run.boxes.length) return;
+        const b = { x0: run.boxes[0].x0, y0: Math.min(...run.boxes.map((x) => x.y0)), x1: run.boxes[run.boxes.length - 1].x1, y1: Math.max(...run.boxes.map((x) => x.y1)) };
+        mainTargets.push({ mask: l.mask, w: l.w, box: b, text: run.text.join(' '), frameH: l.frameH });
+        run = { boxes: [], text: [] };
+      };
+      l.words.forEach((wd, i) => {
+        if (wd.emph) {
+          flushRun();
+          emphTargets.push({ mask: l.mask, w: l.w, box: boxes[i], text: wd.text, frameH: l.frameH });
+        } else {
+          run.boxes.push(boxes[i]);
+          run.text.push(wd.text);
+        }
+      });
+      flushRun();
+    } else if (!l.words.some((x) => x.emph)) {
+      mainTargets.push({ mask: l.mask, w: l.w, box: l.box, text: l.words.map((x) => x.text).join(' '), frameH: l.frameH });
+    }
+  }
+  if (hasEmphasis && !emphTargets.length) notes.push('Vi duas fontes mas não consegui separar as palavras-chave; ajusta a fonte de destaque à mão se for preciso.');
+
+  const italicMain = vision.italic ?? false;
+  const bestMain = mainTargets.slice().sort((a, b) => b.text.length - a.text.length).slice(0, 4);
+  const fonts = bestMain.length
+    ? await matchFont(bestMain, { italic: italicMain, guesses: (vision.fontGuesses ?? []).filter((g) => !!findFont(g)), category: vision.fontCategory, weightHint: vision.fontWeight })
+    : [];
   const top = fonts[0];
   if (!top) throw new MediaError('Não foi possível identificar a fonte.');
   if (top.score < 0.45) notes.push('A fonte original não está no catálogo; escolhi a mais parecida.');
 
-  // Tamanho: altura da tinta no vídeo vs altura da tinta da fonte escolhida a 100px.
-  const sizes = best.map((t) => (t.box.y1 - t.box.y0 + 2) / (top.inkHeightAt100 / 100) / t.frameH).filter((s) => s > 0.01 && s < 0.25);
-  const fontSize = sizes.length ? median(sizes) : 0.05;
-  const fontPx0 = fontSize * best[0].frameH;
+  const emphasisFonts = emphTargets.length
+    ? await matchFont(emphTargets.slice(0, 5), {
+        italic: vision.emphasis?.italic ?? null,
+        guesses: (vision.emphasis?.fontGuesses ?? []).filter((g) => !!findFont(g)),
+        category: vision.emphasis?.fontCategory,
+        weightHint: vision.emphasis?.weight,
+      })
+    : [];
+  const topE = emphasisFonts[0];
 
-  // Espessura do contorno: área de píxeis da cor do contorno à volta das letras / perímetro.
+  // Tamanho: altura da tinta no vídeo vs altura da tinta da fonte escolhida a 100px.
+  const erosion = 2 + (TOL - median(tols.length ? tols : [TOL])) * 0.04;
+  // Tamanho = altura real da tinta / altura da mesma palavra desenhada a 100px (por palavra).
+  const sizesFor = (ts: { box: Box; frameH: number }[], f: FontCandidate) =>
+    ts
+      .map((t, i) => (t.box.y1 - t.box.y0 + erosion) / (f.inks[i] / 100) / t.frameH)
+      .filter((v) => Number.isFinite(v) && v > 0.008 && v < 0.4);
+  const sizes = sizesFor(bestMain, top).filter((v) => v < 0.25);
+  const fontSize = sizes.length ? median(sizes) : 0.05;
+  const fontPx0 = fontSize * bestMain[0].frameH;
+  let emphasisScale = vision.emphasis?.sizeRatio && vision.emphasis.sizeRatio > 0.8 && vision.emphasis.sizeRatio < 3.5 ? vision.emphasis.sizeRatio : 1.6;
+  if (topE) {
+    const es = sizesFor(emphTargets.slice(0, 5), topE);
+    if (es.length) emphasisScale = clamp(median(es) / fontSize, 0.8, 3);
+  }
+
   let strokeWidth = 0;
-  const t0 = best[0];
+  const t0 = lineObs.slice().sort((a, b) => b.box.x1 - b.box.x0 - (a.box.x1 - a.box.x0))[0];
   const o0 = obs[t0.obsIdx];
   if (strokePresent) {
     const est = estimateStroke(o0.img, o0.box, t0.mask, t0.w, strokeRgb, fontPx0);
     const fallback = { thin: 0.07, medium: 0.12, thick: 0.2 }[vision.stroke?.thickness ?? 'medium'];
     strokeWidth = est !== null ? clamp(est / fontPx0, 0.03, 0.32) : fallback;
   } else if (!usedVision) {
-    // Sem IA: testa se há um contorno escuro à volta das letras.
     const dark = clusters.map((c) => c.color).sort((a, b) => luminance(a) - luminance(b))[0] ?? [0, 0, 0];
     if (luminance(dark) < 70 && colorDist(dark, textRgb) > 150) {
       const est = estimateStroke(o0.img, o0.box, t0.mask, t0.w, dark, fontPx0);
@@ -267,8 +369,9 @@ export async function analyseReference(
 
   // ---------- 4. Animação ----------
   onStep('motion');
-  const centerY = blockCenters.length ? median(blockCenters) : 0.7;
-  const bandH = Math.max(fontSize * 4, 0.12);
+  const centerY = blockCenters.length ? median(blockCenters.map((c) => c.y)) : 0.7;
+  const centerX = blockCenters.length ? median(blockCenters.map((c) => c.x)) : 0.5;
+  const bandH = Math.max(fontSize * Math.max(2, emphasisScale) * 3, 0.12);
   let motion = null as ReturnType<typeof analyseMotion> | null;
   try {
     const seq = await sampleSequence(file, preview.duration, 5, 20, 360);
@@ -281,9 +384,9 @@ export async function analyseReference(
   // ---------- 5. Montar o estilo ----------
   const lineCounts = obs.map((o) => o.lines.length);
   const wordCounts = obs.map((o) => o.lines.join(' ').split(/\s+/).filter(Boolean).length);
-  const maxWords = clamp(Math.round(vision.maxWordsVisible ?? Math.max(...wordCounts)), 1, 8);
+  const maxWords = clamp(Math.round(Math.max(vision.maxWordsVisible ?? 0, ...wordCounts)), 1, 10);
   const maxLines = clamp(Math.round(vision.maxLines ?? Math.max(...lineCounts)), 1, 3);
-  const allText = obs.flatMap((o) => o.lines).join(' ');
+  const allText = obs.flatMap((o) => o.lines).join(' ').replace(/\*/g, '');
   const letters = allText.replace(/[^\p{L}]/gu, '');
   const uppercase = vision.uppercase ?? (letters.length > 0 && letters === letters.toLocaleUpperCase());
   const hasPunct = vision.punctuation ?? /[.,!?]/.test(allText);
@@ -298,23 +401,30 @@ export async function analyseReference(
   if (hlType === 'box' && hlRgb) highlightMode = 'box';
   if (hlType === 'scale') activeScale = 1.15;
 
+  const align = alignVotes.left > alignVotes.center ? 'left' : alignVotes.center > alignVotes.left ? 'center' : (vision.align ?? 'center');
+  // Palavra a palavra: o vídeo mostra frases incompletas, ou o movimento revela acrescentos.
+  const progressive = motion?.wordAnimation === 'reveal' || (vision.partialWords ?? false);
+  const emphCount = obs.reduce((n, o) => n + o.lines.join(' ').split(/\s+/).filter((x) => x.includes('*')).length, 0);
+  const totalWords = wordCounts.reduce((a, b) => a + b, 0);
+
   const style = normalizeStyle({
     id: '',
     name: '',
     fontFamily: top.family,
     fontWeight: top.weight,
-    italic,
+    italic: top.italic,
     fontSize: round(fontSize, 4),
+    letterSpacing: top.letterSpacing,
     uppercase,
     removePunctuation: !hasPunct,
     textColor: rgbToHex(textRgb),
     upcomingColor: rgbToHex(textRgb),
     strokeWidth: round(strokeWidth, 3),
     strokeColor: rgbToHex(strokeRgb),
-    shadowOpacity: shadowPresent ? 0.6 : 0,
+    shadowOpacity: shadowPresent ? (vision.shadow?.soft === false ? 0.7 : 0.4) : 0,
     shadowColor: rgbToHex(hexToRgb(vision.shadow?.color ?? '') ?? [0, 0, 0]),
-    shadowBlur: vision.shadow?.soft === false ? 0.05 : 0.3,
-    shadowOffsetY: vision.shadow?.soft === false ? 0.08 : 0.05,
+    shadowBlur: vision.shadow?.soft === false ? 0.05 : 0.4,
+    shadowOffsetY: vision.shadow?.soft === false ? 0.08 : 0.03,
     highlightMode,
     highlightColor: hlRgb ? rgbToHex(hlRgb) : '#FFE500',
     highlightTextColor: boxTextRgb ? rgbToHex(boxTextRgb) : '#FFFFFF',
@@ -322,13 +432,25 @@ export async function analyseReference(
     lineBackground: lineBg,
     lineBackgroundColor: rgbToHex(lineBgRgb),
     lineBackgroundOpacity: clamp(vision.lineBackground?.opacity ?? 0.65, 0.2, 1),
+    emphasisMode: hasEmphasis && topE ? 'auto' : 'none',
+    emphasisFontFamily: topE?.family ?? 'Instrument Serif',
+    emphasisFontWeight: topE?.weight ?? 400,
+    emphasisItalic: topE?.italic ?? true,
+    emphasisScale: round(emphasisScale, 2),
+    emphasisColor: rgbToHex(emphRgb ?? textRgb),
+    emphasisLetterSpacing: topE?.letterSpacing ?? 0,
+    emphasisEvery: emphCount ? clamp(Math.round(totalWords / emphCount), 2, 8) : 3,
+    textAlign: align,
+    lineHeight: maxLines > 1 && hasEmphasis ? 1.3 : 1.12,
     maxWords,
     maxLines,
-    maxWidth: round(clamp(maxLineFrac + 0.08, 0.5, 0.92), 3),
+    maxWidth: round(clamp(maxLineFrac + 0.08, 0.45, 0.92), 3),
     positionY: round(clamp(centerY, 0.08, 0.92), 3),
-    pageAnimation: motion?.pageAnimation ?? 'pop',
-    wordAnimation: maxWords > 1 ? (motion?.wordAnimation ?? 'none') : 'none',
+    positionX: round(clamp(centerX, 0.2, 0.8), 3),
+    pageAnimation: progressive ? 'none' : (motion?.pageAnimation ?? 'pop'),
+    wordAnimation: maxWords > 1 && progressive ? (motion?.wordAnimation === 'reveal' && !vision.partialWords ? 'reveal' : 'fade') : 'none',
   });
+  if (Math.abs(style.positionX - 0.5) < 0.04) style.positionX = 0.5;
 
   const refObs = obs.slice().sort((a, b) => b.lines.join(' ').length - a.lines.join(' ').length)[0];
   const f = refObs.img;
@@ -336,6 +458,7 @@ export async function analyseReference(
   return {
     style,
     fonts: fonts.slice(0, 5),
+    emphasisFonts: emphasisFonts.slice(0, 5),
     reference: {
       dataUrl: frames[refObs.frameIdx].dataUrl,
       lines: refObs.lines,
@@ -345,6 +468,36 @@ export async function analyseReference(
     notes,
     usedVision,
   };
+}
+
+/** Apaga componentes ligados muito grandes (áreas de fundo, não letras). */
+function removeLarge(mask: Uint8Array, w: number, h: number, maxArea: number) {
+  const seen = new Uint8Array(mask.length);
+  const stack: number[] = [];
+  const comp: number[] = [];
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i] || seen[i]) continue;
+    stack.length = 0;
+    comp.length = 0;
+    stack.push(i);
+    seen[i] = 1;
+    let x0 = w;
+    let x1 = 0;
+    while (stack.length) {
+      const j = stack.pop()!;
+      comp.push(j);
+      const x = j % w;
+      const y = (j / w) | 0;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (x > 0 && mask[j - 1] && !seen[j - 1]) (seen[j - 1] = 1), stack.push(j - 1);
+      if (x < w - 1 && mask[j + 1] && !seen[j + 1]) (seen[j + 1] = 1), stack.push(j + 1);
+      if (y > 0 && mask[j - w] && !seen[j - w]) (seen[j - w] = 1), stack.push(j - w);
+      if (y < h - 1 && mask[j + w] && !seen[j + w]) (seen[j + w] = 1), stack.push(j + w);
+    }
+    // Uma letra nunca é mais larga do que ~1,5× a altura da caixa nem tão grande em área.
+    if (comp.length > maxArea || x1 - x0 > h * 1.6) for (const j of comp) mask[j] = 0;
+  }
 }
 
 function estimateStroke(img: Img, box: Box, fillMask: Uint8Array, w: number, strokeRgb: RGB, fontPx: number): number | null {

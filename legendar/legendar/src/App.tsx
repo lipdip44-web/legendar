@@ -36,23 +36,27 @@ export default function App() {
     <div className="app">
       {screen.name === 'home' && (
         <header className="topbar">
-          <button className="brand" onClick={() => go({ name: 'home' })} aria-label="Legendar, início">
-            <Logo />
-            Legendar
-          </button>
-          <div className="spacer" />
-          <button className="btn btn-ghost icon-btn" onClick={() => setSettings(true)} aria-label="Definições">
-            <IconSettings />
-          </button>
+          <div className="left">
+            <button className="brand" onClick={() => go({ name: 'home' })} aria-label="Legendar, início">
+              <Logo />
+              Legendar
+            </button>
+          </div>
+          <span />
+          <div className="right">
+            <button className="btn btn-ghost icon-btn" onClick={() => setSettings(true)} aria-label="Definições">
+              <IconSettings size={17} />
+            </button>
+          </div>
         </header>
       )}
 
       {blocked ? (
-        <main className="page" style={{ maxWidth: 520 }}>
+        <main style={{ maxWidth: 520, margin: '40px auto', padding: 20 }}>
           <div className="notice warn">{blocked}</div>
         </main>
       ) : screen.name === 'home' ? (
-        <Home />
+        <Home onSettings={() => setSettings(true)} />
       ) : (
         <Suspense fallback={<Loading />}>
           {screen.name === 'editor' ? <Editor key={screen.projectId} projectId={screen.projectId} /> : <StyleLab />}

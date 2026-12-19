@@ -8,8 +8,9 @@ Legendas automáticas e animadas para vídeos verticais (Reels, TikTok, Shorts),
 |---|---|---|
 | Transcrição palavra a palavra | Whisper Large v3 Turbo no plano gratuito do **Groq** | Grátis, sem cartão |
 | Alternativa privada / sem internet | Whisper a correr **no navegador** (transformers.js, WebGPU) | Grátis |
-| Copiar estilo: localizar a legenda e ler o texto | Modelo de visão gratuito do Groq (Qwen) | Grátis |
-| Copiar estilo: cores exatas, fonte, tamanho, contorno, animação | Análise de píxeis no navegador (código próprio) | Grátis |
+| Copiar estilo: localizar a legenda, ler o texto e ver que palavras estão noutra fonte | Modelo de visão gratuito do Groq (Qwen) | Grátis |
+| Escolher as palavras-chave (fonte de destaque) | Modelo de texto gratuito do Groq (gpt-oss) + heurística local | Grátis |
+| Copiar estilo: cores exatas, as duas fontes, tamanhos, alinhamento, contorno, animação | Análise de píxeis no navegador (código próprio: letra a letra) | Grátis |
 | Pré-visualização e vídeo final | Canvas + WebCodecs (Mediabunny), H.264 com aceleração por hardware | Grátis |
 | Hospedagem | Vercel (site estático + 3 funções pequenas) | Grátis |
 
@@ -36,6 +37,13 @@ GROQ_API_KEY=a_tua_chave npm run dev      # Windows (PowerShell): $env:GROQ_API_
 
 Abre http://localhost:5173. As funções de `/api` correm no próprio servidor de desenvolvimento.
 
+## Destaques
+
+- **Duas fontes por legenda**: texto normal + palavras-chave numa fonte de destaque (ex.: serifada itálica grande), como nos reels "editoriais". O estilo **Editorial** já vem pronto.
+- **Arrastar a legenda no vídeo** com o rato/touchpad: linhas de centro que encaixam, zonas seguras do Reels/TikTok.
+- **Animações** de bloco (pop, salto, subir, fade) e de palavra (fade com desfoque, subir, pop); passa o rato sobre um estilo para as ver.
+- **Timeline** com miniaturas e blocos, **desfazer/refazer** (Ctrl+Z / Ctrl+Shift+Z), dividir blocos e marcar palavras-chave.
+
 ## Navegadores
 
 - **Chrome ou Edge (recomendado)**: tudo funciona, incluindo o motor local com WebGPU.
@@ -49,7 +57,7 @@ Os limites mudam com o tempo; vê os atuais em https://console.groq.com/settings
 ## Estrutura
 
 ```
-api/                  Funções serverless (Groq): health, transcribe, vision
+api/                  Funções serverless (Groq): health, transcribe, vision, emphasis
 src/lib/captions/     Motor de legendas: layout, renderização, estilos, fontes, SRT
 src/lib/style/        Cópia de estilo: cores (k-means), máscaras, identificação de fonte, animação
 src/lib/transcribe/   Transcrição na nuvem e local, alinhamento de pontuação
@@ -58,4 +66,4 @@ src/workers/          Whisper local (Web Worker)
 src/screens/          Início, editor, copiar estilo, exportação, definições
 ```
 
-As 24 fontes (Montserrat, Poppins, Anton, Bebas Neue, Luckiest Guy, etc.) são servidas pelo próprio site (`npm run fonts` copia-as de `@fontsource`). Para adicionar uma fonte: instala `@fontsource/nome` e acrescenta-a a `src/lib/captions/fontCatalog.ts`. Entra logo também na identificação automática.
+As 31 fontes (Inter Tight, Montserrat, Poppins, Anton, Instrument Serif, Playfair Display, etc., com itálicos) são servidas pelo próprio site (`npm run fonts` copia-as de `@fontsource`). Para adicionar uma fonte: instala `@fontsource/nome` e acrescenta-a a `src/lib/captions/fontCatalog.ts`. Entra logo também na identificação automática.

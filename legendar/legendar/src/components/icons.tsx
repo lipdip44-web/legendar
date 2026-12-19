@@ -115,11 +115,81 @@ export const IconCrop = (p: P) => (
     <path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2" />
   </Svg>
 );
+export const IconHome = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1v-8.5Z" />
+  </Svg>
+);
+export const IconPalette = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-1.2-1-1.6-1-2.6 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2Z" />
+    <circle cx="7.5" cy="11" r="1" fill="currentColor" />
+    <circle cx="10" cy="7" r="1" fill="currentColor" />
+    <circle cx="15" cy="7" r="1" fill="currentColor" />
+  </Svg>
+);
+export const IconFolder = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Z" />
+  </Svg>
+);
+export const IconUndo = (p: P) => (
+  <Svg {...p}>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h11a5 5 0 0 1 0 10h-3" />
+  </Svg>
+);
+export const IconRedo = (p: P) => (
+  <Svg {...p}>
+    <path d="m15 14 5-5-5-5" />
+    <path d="M20 9H9a5 5 0 0 0 0 10h3" />
+  </Svg>
+);
+export const IconSerif = (p: P) => (
+  <Svg {...p} strokeWidth={1.8}>
+    <path d="M9 19h5M11.5 19 14 5M10 5h7" />
+  </Svg>
+);
+export const IconZoomIn = (p: P) => (
+  <Svg {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5M8 11h6M11 8v6" />
+  </Svg>
+);
+export const IconZoomOut = (p: P) => (
+  <Svg {...p}>
+    <circle cx="11" cy="11" r="7" />
+    <path d="m20 20-3.5-3.5M8 11h6" />
+  </Svg>
+);
+export const IconMagnet = (p: P) => (
+  <Svg {...p}>
+    <path d="M6 4v8a6 6 0 0 0 12 0V4M6 8h4M14 8h4M10 4v8a2 2 0 0 0 4 0V4" />
+  </Svg>
+);
+export const IconCenter = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 3v18M3 12h18" strokeDasharray="2 3" />
+    <rect x="7" y="9" width="10" height="6" rx="1" />
+  </Svg>
+);
+export const IconSparkle = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 3c.5 4 2 5.5 6 6-4 .5-5.5 2-6 6-.5-4-2-5.5-6-6 4-.5 5.5-2 6-6ZM18.5 15c.2 1.6.9 2.3 2.5 2.5-1.6.2-2.3.9-2.5 2.5-.2-1.6-.9-2.3-2.5-2.5 1.6-.2 2.3-.9 2.5-2.5Z" />
+  </Svg>
+);
+export const IconMenu = (p: P) => (
+  <Svg {...p}>
+    <circle cx="5" cy="12" r="1.2" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.2" fill="currentColor" />
+    <circle cx="19" cy="12" r="1.2" fill="currentColor" />
+  </Svg>
+);
 export const Logo = () => (
   <span className="brand-mark">
-    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.6} strokeLinecap="round">
-      <path d="M4 15h7M4 19h12M14 15h6" />
-      <path d="M6 5h12M6 9h8" opacity=".45" />
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.8} strokeLinecap="round">
+      <path d="M4 15h7M4 19.5h12M14 15h6" />
+      <path d="M6 5h12M6 9.5h8" opacity=".5" />
     </svg>
   </span>
 );

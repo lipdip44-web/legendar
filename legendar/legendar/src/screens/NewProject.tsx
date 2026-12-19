@@ -173,10 +173,12 @@ export function NewProjectFlow({ file, onClose }: { file: File; onClose: () => v
         { key: 'audio', label: 'A extrair o áudio' },
         { key: 'model', label: 'A preparar o modelo' },
         { key: 'transcribing', label: 'A transcrever (no teu computador)' },
+        { key: 'emphasis', label: 'A escolher as palavras-chave' },
       ]
     : [
         { key: 'audio', label: 'A extrair o áudio' },
         { key: 'upload', label: 'A transcrever palavra a palavra' },
+        { key: 'emphasis', label: 'A escolher as palavras-chave' },
       ];
   const detail = progress.detail ?? (progress.progress !== undefined && progress.stage !== 'upload' ? `${Math.round(progress.progress * 100)}%` : undefined);
   const idx = steps.findIndex((s) => s.key === progress.stage);

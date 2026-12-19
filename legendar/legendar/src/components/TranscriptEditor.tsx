@@ -3,7 +3,7 @@ import type { Word } from '../lib/types';
 import type { LayoutResult } from '../lib/captions/layout';
 import { wordId } from '../lib/captions/text';
 import { formatTime } from './ui';
-import { IconPlus, IconSplit, IconTrash } from './icons';
+import { IconPlus, IconSerif, IconSplit, IconTrash } from './icons';
 
 interface Props {
   words: Word[];
@@ -11,14 +11,17 @@ interface Props {
   time: number;
   onChange: (words: Word[]) => void;
   onSeek: (t: number) => void;
+  /** Marca/desmarca a palavra como palavra-chave (null se o estilo não usa). */
+  onToggleEmphasis?: ((id: string) => void) | null;
 }
 
-export function TranscriptEditor({ words, layout, time, onChange, onSeek }: Props) {
+export function TranscriptEditor({ words, layout, time, onChange, onSeek, onToggleEmphasis }: Props) {
   const [selId, setSelId] = useState<string | null>(null);
   const [find, setFind] = useState('');
   const [replace, setReplace] = useState('');
   const activeRef = useRef<HTMLDivElement>(null);
   const sel = words.find((w) => w.id === selId) ?? null;
+  const emphIds = useMemo(() => new Set(layout.pages.flatMap((p) => p.lines.flat().filter((pw) => pw.emphasis).map((pw) => pw.word.id))), [layout]);
 
   // Palavras que não aparecem em nenhum bloco (ex.: vazias) não são mostradas.
   const pages = layout.pages;
@@ -95,7 +98,7 @@ export function TranscriptEditor({ words, layout, time, onChange, onSeek }: Prop
                 return (
                   <button
                     key={w.id}
-                    className={`tword${active ? ' active' : ''}${w.id === selId ? ' sel' : ''}`}
+                    className={`tword${active ? ' active' : ''}${w.id === selId ? ' sel' : ''}${pw.emphasis ? ' emph' : ''}`}
                     onClick={() => {
                       setSelId(w.id);
                       onSeek(w.start + 0.01);
@@ -122,15 +125,25 @@ export function TranscriptEditor({ words, layout, time, onChange, onSeek }: Prop
               onChange={(e) => update(sel.id, { text: e.target.value })}
               onBlur={() => !sel.text.trim() && remove(sel.id)}
             />
+            {onToggleEmphasis && (
+              <button
+                className={`btn icon-btn${emphIds.has(sel.id) ? ' on' : ''}`}
+                title="Palavra-chave (fonte de destaque)"
+                aria-label="Palavra-chave"
+                aria-pressed={emphIds.has(sel.id)}
+                onClick={() => onToggleEmphasis(sel.id)}
+              >
+                <IconSerif size={16} />
+              </button>
+            )}
             <button className="btn icon-btn" title="Inserir palavra a seguir" aria-label="Inserir palavra a seguir" onClick={() => insertAfter(sel.id)}>
               <IconPlus size={16} />
             </button>
             <button
-              className="btn icon-btn"
               title="Começar novo bloco nesta palavra"
               aria-label="Começar novo bloco nesta palavra"
               aria-pressed={!!sel.breakBefore}
-              style={sel.breakBefore ? { borderColor: 'var(--accent)', color: 'var(--accent)' } : undefined}
+              className={`btn icon-btn${sel.breakBefore ? ' on' : ''}`}
               onClick={() => update(sel.id, { breakBefore: !sel.breakBefore })}
             >
               <IconSplit size={16} />

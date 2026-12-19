@@ -1,6 +1,7 @@
 import type { CaptionPage, CaptionStyle, PageWord, Word } from '../types';
 import { fontString } from './fonts';
 import { displayText, endsClause, endsSentence } from './text';
+import { resolveEmphasis } from './emphasis';
 
 /** Pausa (s) a partir da qual se começa sempre um bloco novo. */
 const GAP_BREAK = 0.65;
@@ -8,8 +9,10 @@ const GAP_BREAK = 0.65;
 const HOLD_AFTER = 0.35;
 const MIN_PAGE = 0.3;
 
-let measureCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
-function ctx2d() {
+type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+
+let measureCtx: Ctx | null = null;
+function ctx2d(): Ctx {
   if (!measureCtx) {
     measureCtx =
       typeof OffscreenCanvas !== 'undefined'
@@ -19,10 +22,79 @@ function ctx2d() {
   return measureCtx;
 }
 
+export function setLetterSpacing(ctx: Ctx, px: number) {
+  const c = ctx as unknown as { letterSpacing?: string };
+  if ('letterSpacing' in c) c.letterSpacing = `${px.toFixed(2)}px`;
+}
+
 export interface LayoutResult {
   pages: CaptionPage[];
   fontPx: number;
   spacePx: number;
+}
+
+interface Item {
+  word: Word;
+  display: string;
+  width: number;
+  emphasis: boolean;
+  font: string;
+  sizePx: number;
+  letterSpacingPx: number;
+  cap: number;
+}
+
+/** Mede texto com cache (por fonte + espaçamento). */
+class Measurer {
+  private cache = new Map<string, number>();
+  private caps = new Map<string, number>();
+  constructor(private ctx: Ctx) {}
+  width(font: string, ls: number, text: string): number {
+    const k = `${font}|${ls}|${text}`;
+    let w = this.cache.get(k);
+    if (w === undefined) {
+      this.ctx.font = font;
+      setLetterSpacing(this.ctx, ls);
+      w = this.ctx.measureText(text).width;
+      // letterSpacing acrescenta espaço depois da última letra; retira-o.
+      if (ls && text.length) w -= ls;
+      this.cache.set(k, w);
+    }
+    return w;
+  }
+  /** Altura das maiúsculas (px) desta fonte. */
+  cap(font: string, sizePx: number): number {
+    let r = this.caps.get(font);
+    if (r === undefined) {
+      this.ctx.font = font;
+      setLetterSpacing(this.ctx, 0);
+      const m = this.ctx.measureText('H');
+      r = (m.actualBoundingBoxAscent || sizePx * 0.72) / sizePx;
+      if (r > 0.3 && r < 1.2) this.caps.set(font, r);
+    }
+    return r * sizePx;
+  }
+}
+
+function buildItems(words: Word[], style: CaptionStyle, videoH: number, m: Measurer): Item[] {
+  const fs = style.fontSize * videoH;
+  const baseFont = fontString(style.fontFamily, style.fontWeight, fs, style.italic);
+  const baseLs = style.letterSpacing * fs;
+  const efs = fs * style.emphasisScale;
+  const empFont = fontString(style.emphasisFontFamily, style.emphasisFontWeight, efs, style.emphasisItalic);
+  const empLs = style.emphasisLetterSpacing * efs;
+  const emphasis = resolveEmphasis(words, style);
+
+  return words
+    .filter((w) => w.text.trim().length > 0)
+    .map((w) => {
+      const display = displayText(w.text, style);
+      const e = emphasis.has(w.id);
+      const font = e ? empFont : baseFont;
+      const ls = e ? empLs : baseLs;
+      const size = e ? efs : fs;
+      return { word: w, display, width: m.width(font, ls, display), emphasis: e, font, sizePx: size, letterSpacingPx: ls, cap: m.cap(font, size) };
+    });
 }
 
 /**
@@ -30,33 +102,15 @@ export interface LayoutResult {
  * na resolução do vídeo (as unidades são píxeis do vídeo).
  */
 export function layoutCaptions(words: Word[], style: CaptionStyle, videoW: number, videoH: number): LayoutResult {
-  const ctx = ctx2d();
-  const fontPx = style.fontSize * videoH;
-  ctx.font = fontString(style.fontFamily, style.fontWeight, fontPx, style.italic);
-  setLetterSpacing(ctx, style.letterSpacing * fontPx);
-  const spacePx = ctx.measureText(' ').width + style.letterSpacing * fontPx;
+  const m = new Measurer(ctx2d());
+  const fs = style.fontSize * videoH;
+  const spacePx = m.width(fontString(style.fontFamily, style.fontWeight, fs, style.italic), 0, ' ') + style.letterSpacing * fs;
   const maxLinePx = style.maxWidth * videoW;
+  const items = buildItems(words, style, videoH, m);
 
-  const widthCache = new Map<string, number>();
-  const measure = (s: string) => {
-    let w = widthCache.get(s);
-    if (w === undefined) {
-      w = ctx.measureText(s).width;
-      widthCache.set(s, w);
-    }
-    return w;
-  };
-
-  const items = words
-    .filter((w) => w.text.trim().length > 0)
-    .map((w) => {
-      const display = displayText(w.text, style);
-      return { word: w, display, width: measure(display) };
-    });
-
-  const wrap = (group: typeof items): PageWord[][] => {
-    const lines: PageWord[][] = [];
-    let line: PageWord[] = [];
+  const wrap = (group: Item[]): Item[][] => {
+    const lines: Item[][] = [];
+    let line: Item[] = [];
     let lineW = 0;
     for (const it of group) {
       const add = line.length ? spacePx + it.width : it.width;
@@ -65,32 +119,22 @@ export function layoutCaptions(words: Word[], style: CaptionStyle, videoW: numbe
         line = [];
         lineW = 0;
       }
-      line.push({ word: it.word, display: it.display, x: 0, width: it.width });
+      line.push(it);
       lineW += line.length > 1 ? spacePx + it.width : it.width;
     }
     if (line.length) lines.push(line);
-    // Posições x relativas ao início da linha
-    for (const l of lines) {
-      let x = 0;
-      for (const pw of l) {
-        pw.x = x;
-        x += pw.width + spacePx;
-      }
-    }
     return lines;
   };
 
   const pages: CaptionPage[] = [];
-  let group: typeof items = [];
-
+  let group: Item[] = [];
   const flush = () => {
     if (!group.length) return;
-    pages.push({ start: group[0].word.start, end: group[group.length - 1].word.end, lines: wrap(group) });
+    pages.push(buildPage(wrap(group), style, fs, spacePx, m));
     group = [];
   };
 
-  for (let i = 0; i < items.length; i++) {
-    const it = items[i];
+  for (const it of items) {
     const prev = group[group.length - 1];
     if (prev) {
       const gap = it.word.start - prev.word.end;
@@ -117,19 +161,68 @@ export function layoutCaptions(words: Word[], style: CaptionStyle, videoW: numbe
     p.end = Math.max(end, p.start + MIN_PAGE);
     if (next && p.end > next.start) p.end = next.start;
   }
-
-  return { pages, fontPx, spacePx };
+  return { pages, fontPx: fs, spacePx };
 }
 
-export function lineWidth(line: PageWord[]): number {
-  if (!line.length) return 0;
-  const last = line[line.length - 1];
-  return last.x + last.width;
+/** Calcula posições das palavras e as linhas de base (tipografia com tamanhos mistos). */
+function buildPage(lines: Item[][], style: CaptionStyle, fs: number, spacePx: number, m: Measurer): CaptionPage {
+  const pageLines: PageWord[][] = [];
+  const lineWidths: number[] = [];
+  const baselines: number[] = [];
+  const baseCap = m.cap(fontString(style.fontFamily, style.fontWeight, fs, style.italic), fs);
+  const advance = fs * style.lineHeight;
+  let baseline = 0;
+  lines.forEach((line, li) => {
+    let x = 0;
+    const row: PageWord[] = line.map((it) => {
+      const pw: PageWord = {
+        word: it.word,
+        display: it.display,
+        x,
+        width: it.width,
+        emphasis: it.emphasis,
+        font: it.font,
+        sizePx: it.sizePx,
+        letterSpacingPx: it.letterSpacingPx,
+      };
+      x += it.width + spacePx;
+      return pw;
+    });
+    const cap = Math.max(...line.map((it) => it.cap));
+    if (li === 0) baseline = cap;
+    else {
+      // Entrelinha normal; uma palavra-chave alta só empurra a linha em parte
+      // (as maiúsculas grandes podem ocupar o espaço dos descendentes de cima).
+      const extra = Math.max(0, cap - baseCap * 1.15) * 0.45;
+      baseline += advance + extra;
+    }
+    baselines.push(baseline);
+    lineWidths.push(x - spacePx);
+    pageLines.push(row);
+  });
+  const blockHeight = baseline + fs * 0.24;
+  return {
+    start: lines[0][0].word.start,
+    end: lines[lines.length - 1][lines[lines.length - 1].length - 1].word.end,
+    lines: pageLines,
+    lineWidths,
+    baselines,
+    blockWidth: Math.max(...lineWidths),
+    blockHeight,
+  };
 }
 
-export function setLetterSpacing(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, px: number) {
-  const c = ctx as unknown as { letterSpacing?: string };
-  if ('letterSpacing' in c) c.letterSpacing = `${px.toFixed(2)}px`;
+/** Rectângulo do bloco no vídeo (px), já com a posição do estilo aplicada. */
+export function blockRect(page: CaptionPage, style: CaptionStyle, videoW: number, videoH: number) {
+  const margin = videoH * 0.03;
+  const maxW = style.maxWidth * videoW;
+  const w = Math.min(page.blockWidth, maxW);
+  const h = page.blockHeight;
+  let cy = style.positionY * videoH;
+  cy = Math.min(Math.max(cy, margin + h / 2), videoH - margin - h / 2);
+  let cx = style.positionX * videoW;
+  cx = Math.min(Math.max(cx, w / 2 + videoW * 0.02), videoW - w / 2 - videoW * 0.02);
+  return { x: cx - w / 2, y: cy - h / 2, w, h, cx, cy };
 }
 
 /** Encontra o bloco ativo no instante t (pesquisa binária). */
@@ -146,32 +239,53 @@ export function pageAt(pages: CaptionPage[], t: number): CaptionPage | null {
   return null;
 }
 
+/** Bloco mais próximo de t (para mostrar algo ao arrastar a legenda numa pausa). */
+export function nearestPage(pages: CaptionPage[], t: number): CaptionPage | null {
+  let best: CaptionPage | null = null;
+  let bd = Infinity;
+  for (const p of pages) {
+    const d = t < p.start ? p.start - t : t >= p.end ? t - p.end : 0;
+    if (d < bd) {
+      bd = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
 /**
  * Layout com linhas fixas (usado para comparar com o frame de referência):
- * cada linha recebida fica numa linha, sem reagrupar.
+ * cada linha recebida fica numa linha, sem reagrupar. Palavras marcadas com *asteriscos*
+ * ficam como palavra-chave.
  */
 export function layoutFixedLines(lines: string[], style: CaptionStyle, _videoW: number, videoH: number): { layout: LayoutResult; words: Word[] } {
-  const ctx = ctx2d();
-  const fontPx = style.fontSize * videoH;
-  ctx.font = fontString(style.fontFamily, style.fontWeight, fontPx, style.italic);
-  setLetterSpacing(ctx, style.letterSpacing * fontPx);
-  const spacePx = ctx.measureText(' ').width + style.letterSpacing * fontPx;
+  const m = new Measurer(ctx2d());
+  const fs = style.fontSize * videoH;
+  const spacePx = m.width(fontString(style.fontFamily, style.fontWeight, fs, style.italic), 0, ' ') + style.letterSpacing * fs;
   const words: Word[] = [];
-  const pageLines: PageWord[][] = [];
+  const perLine: Word[][] = [];
   let t = 0;
   for (const line of lines) {
-    const row: PageWord[] = [];
-    let x = 0;
-    for (const text of line.split(/\s+/).filter(Boolean)) {
-      const word: Word = { id: `f${words.length}`, text, start: t, end: t + 0.3 };
+    const row: Word[] = [];
+    for (const raw of line.split(/\s+/).filter(Boolean)) {
+      const emph = /^\*.+\*[^\p{L}]*$/u.test(raw);
+      const text = raw.replace(/\*/g, '');
+      const word: Word = { id: `f${words.length}`, text, start: t, end: t + 0.3, emphasis: emph };
       t += 0.3;
       words.push(word);
-      const display = displayText(text, style);
-      const width = ctx.measureText(display).width;
-      row.push({ word, display, x, width });
-      x += width + spacePx;
+      row.push(word);
     }
-    if (row.length) pageLines.push(row);
+    if (row.length) perLine.push(row);
   }
-  return { layout: { pages: [{ start: 0, end: t + 1, lines: pageLines }], fontPx, spacePx }, words };
+  const all = buildItems(words, style, videoH, m);
+  const byId = new Map(all.map((i) => [i.word.id, i]));
+  const page = buildPage(
+    perLine.map((r) => r.map((w) => byId.get(w.id)!)),
+    style,
+    fs,
+    spacePx,
+    m,
+  );
+  page.end = t + 1;
+  return { layout: { pages: [page], fontPx: fs, spacePx }, words };
 }

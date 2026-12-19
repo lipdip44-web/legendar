@@ -236,3 +236,68 @@ export function blur3(a: Float32Array, w: number, h: number): Float32Array {
   }
   return out;
 }
+
+export interface Component {
+  box: Box;
+  cx: number;
+  cy: number;
+  area: number;
+}
+
+/** Componentes ligados (≈ letras) com caixa e centro. */
+export function components(mask: Uint8Array, w: number, h: number): Component[] {
+  const seen = new Uint8Array(mask.length);
+  const out: Component[] = [];
+  const stack: number[] = [];
+  for (let i = 0; i < mask.length; i++) {
+    if (!mask[i] || seen[i]) continue;
+    stack.length = 0;
+    stack.push(i);
+    seen[i] = 1;
+    let x0 = w;
+    let y0 = h;
+    let x1 = -1;
+    let y1 = -1;
+    let sx = 0;
+    let sy = 0;
+    let n = 0;
+    while (stack.length) {
+      const j = stack.pop()!;
+      const x = j % w;
+      const y = (j / w) | 0;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      sx += x;
+      sy += y;
+      n++;
+      if (x > 0 && mask[j - 1] && !seen[j - 1]) (seen[j - 1] = 1), stack.push(j - 1);
+      if (x < w - 1 && mask[j + 1] && !seen[j + 1]) (seen[j + 1] = 1), stack.push(j + 1);
+      if (y > 0 && mask[j - w] && !seen[j - w]) (seen[j - w] = 1), stack.push(j - w);
+      if (y < h - 1 && mask[j + w] && !seen[j + w]) (seen[j + w] = 1), stack.push(j + w);
+    }
+    out.push({ box: { x0, y0, x1: x1 + 1, y1: y1 + 1 }, cx: sx / n, cy: sy / n, area: n });
+  }
+  return out;
+}
+
+/** União das caixas dos componentes cujo centro cai na região. */
+export function unionOf(comps: Component[], region: Box): Box | null {
+  let b: Box | null = null;
+  for (const c of comps) {
+    if (c.cx < region.x0 || c.cx >= region.x1 || c.cy < region.y0 || c.cy >= region.y1) continue;
+    b = b ? { x0: Math.min(b.x0, c.box.x0), y0: Math.min(b.y0, c.box.y0), x1: Math.max(b.x1, c.box.x1), y1: Math.max(b.y1, c.box.y1) } : { ...c.box };
+  }
+  return b;
+}
+
+/** Máscara só com os componentes cujo centro cai na região (para isolar uma linha/palavra). */
+export function maskOf(comps: Component[], src: Uint8Array, w: number, region: Box): Uint8Array {
+  const out = new Uint8Array(src.length);
+  for (const c of comps) {
+    if (c.cx < region.x0 || c.cx >= region.x1 || c.cy < region.y0 || c.cy >= region.y1) continue;
+    for (let y = c.box.y0; y < c.box.y1; y++) for (let x = c.box.x0; x < c.box.x1; x++) if (src[y * w + x]) out[y * w + x] = 1;
+  }
+  return out;
+}

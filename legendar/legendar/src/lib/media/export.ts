@@ -1,6 +1,6 @@
 import { BufferTarget, canEncodeAudio, canEncodeVideo, Conversion, ConversionCanceledError, Mp4OutputFormat, Output, Quality } from 'mediabunny';
 import type { CaptionStyle, Word } from '../types';
-import { ensureFont } from '../captions/fonts';
+import { ensureStyleFonts } from '../captions/fonts';
 import { layoutCaptions } from '../captions/layout';
 import { drawCaptions } from '../captions/render';
 import { MediaError, openInput } from './probe';
@@ -30,7 +30,7 @@ export function exportVideo(
   let canceled = false;
 
   const promise = (async () => {
-    await ensureFont(style.fontFamily, style.fontWeight);
+    await ensureStyleFonts(style);
 
     const scale = quality === '1080' ? Math.min(1, 1080 / Math.min(source.width, source.height)) : 1;
     const outW = even(source.width * scale);
