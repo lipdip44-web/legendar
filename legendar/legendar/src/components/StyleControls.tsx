@@ -3,6 +3,7 @@ import type { CaptionStyle } from '../lib/types';
 import { FONT_CATALOG, findFont, hasItalic, nearestWeight } from '../lib/captions/fontCatalog';
 import { ColorField, Field, Group, Segmented, Slider, Switch } from './ui';
 import { IconSparkle } from './icons';
+import { FontBrowser } from './FontBrowser';
 
 type Patch = (p: Partial<CaptionStyle>) => void;
 export type ControlsTab = 'text' | 'emphasis' | 'animation' | 'layout';
@@ -11,28 +12,26 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 const WEIGHT_NAMES: Record<number, string> = { 300: 'Leve', 400: 'Normal', 500: 'Média', 600: 'Seminegrito', 700: 'Negrito', 800: 'Extra', 900: 'Black' };
 
 function FontPicker({ family, weight, italic, onChange, label }: { family: string; weight: number; italic: boolean; onChange: (p: { family: string; weight: number; italic: boolean }) => void; label: string }) {
-  const def = findFont(family) ?? FONT_CATALOG[0];
+  const [open, setOpen] = useState(false);
+  const def = findFont(family) ?? { ...FONT_CATALOG[0], family };
   const weights = italic && def.italics.length ? def.italics : def.weights;
   return (
     <>
       <Field label="Fonte">
-        <select
-          className="select"
-          aria-label={label}
-          value={def.family}
-          style={{ fontFamily: `"${def.family}"`, fontWeight: weight, fontStyle: italic ? 'italic' : 'normal' }}
-          onChange={(e) => {
-            const nd = findFont(e.target.value)!;
-            const it = italic && hasItalic(nd);
-            onChange({ family: nd.family, weight: nearestWeight(nd, weight, it), italic: it });
-          }}
-        >
-          {FONT_CATALOG.map((f) => (
-            <option key={f.family} value={f.family}>
-              {f.family}
-            </option>
-          ))}
-        </select>
+        <button type="button" className="select font-btn" aria-label={label} onClick={() => setOpen(true)} style={{ fontFamily: `"${def.family}", system-ui`, fontWeight: weight, fontStyle: italic ? 'italic' : 'normal' }}>
+          {def.family}
+        </button>
+        {open && (
+          <FontBrowser
+            current={def.family}
+            onClose={() => setOpen(false)}
+            onPick={(nd) => {
+              const it = italic && hasItalic(nd);
+              setOpen(false);
+              onChange({ family: nd.family, weight: nearestWeight(nd, weight, it), italic: it });
+            }}
+          />
+        )}
       </Field>
       {weights.length > 1 && (
         <Field label="Espessura">

@@ -39,6 +39,8 @@ export interface DetectResult {
   mainColor: number;
   /** cor de destaque (palavra ativa), se houver */
   highlightColor: RGB | null;
+  /** índice (em colors) da cor de destaque, ou -1 */
+  highlightIdx: number;
   /** maiúsculas, medido pela forma das letras (altura-x ≈ altura total) */
   uppercase?: boolean;
 }
@@ -53,20 +55,21 @@ export interface TimedWord {
 const TOPHAT_K = [15, 29];
 
 /** Cores candidatas a texto: branco sempre; mais as cores vivas que aparecem em vários frames. */
-export function textColorCandidates(imgs: Img[]): RGB[] {
+export function textColorCandidates(imgs: Img[], band?: [number, number]): RGB[] {
   const vivid: RGB[] = [];
+  const [b0, b1] = band ?? [0.1, 0.92];
   for (const img of imgs) {
-    const step = Math.max(1, Math.floor((img.w * img.h) / 60000));
-    for (let i = 0; i < img.w * img.h; i += step) {
-      const y = (i / img.w) | 0;
-      if (y < img.h * 0.1 || y > img.h * 0.92) continue;
+    const step = Math.max(1, Math.floor((img.w * img.h * (b1 - b0)) / 60000));
+    const start = Math.floor(b0 * img.h) * img.w;
+    const end = Math.ceil(b1 * img.h) * img.w;
+    for (let i = start; i < end; i += step) {
       const p: RGB = [img.data[i * 4], img.data[i * 4 + 1], img.data[i * 4 + 2]];
-      if (Math.max(...p) > 225 && saturation(p) > 0.7) vivid.push(p);
+      if (Math.max(...p) > 190 && saturation(p) > 0.66) vivid.push(p);
     }
   }
   const out: RGB[] = [[255, 255, 255]];
-  if (vivid.length > imgs.length * 120) {
-    for (const c of kmeans(vivid, 3).slice(0, 2)) if (c.count > vivid.length * 0.25 && Math.max(...c.color) > 210) out.push(c.color.map(Math.round) as RGB);
+  if (vivid.length > imgs.length * (band ? 25 : 120)) {
+    for (const c of kmeans(vivid, 3).slice(0, 2)) if (c.count > vivid.length * 0.25 && Math.max(...c.color) > 185 && saturation(c.color) > 0.62) out.push(c.color.map(Math.round) as RGB);
   }
   return out;
 }
@@ -241,7 +244,7 @@ function groupLines(comps: Component[], H: number, W: number): Line[] {
     }
     flush();
   }
-  return segs
+  const good = segs
     .filter((l) => {
       if (l.box.x1 - l.box.x0 < l.h * 1.6) return false;
       if (l.comps.length < 2) return l.box.x1 - l.box.x0 > l.h * 2.2;
@@ -263,8 +266,63 @@ function groupLines(comps: Component[], H: number, W: number): Line[] {
         last = Math.max(last, c.box.x1);
       }
       const dense = covered / (l.box.x1 - l.box.x0);
-      return similar > 0.7 && aligned > 0.55 && dense > 0.5;
+      const ok = similar > 0.7 && aligned > 0.55 && dense > 0.5;
+      if (import.meta.env.DEV && (globalThis as unknown as { __detDbg?: string[] }).__detDbg) (globalThis as unknown as { __detDbg: string[] }).__detDbg.push(`${ok ? 'OK' : 'NO'} [${l.box.x0},${l.box.y0},${l.box.x1},${l.box.y1}] n${l.comps.length} sim${similar.toFixed(2)} al${aligned.toFixed(2)} de${dense.toFixed(2)}`);
+      return ok;
     });
+  // Volta a juntar na mesma linha os segmentos bons (palavras) que estão lado a lado — só se
+  // assentarem na mesma linha de base, com altura compatível e perto (o ruído do fundo não).
+  const baseOf = (l: Line) => median(l.comps.filter((c) => c.area > 8).map((c) => c.box.y1));
+  type Row = Line & { base: number; h0: number };
+  // 1) faixas pela linha de base (as palavras maiores definem a faixa)
+  const bands: { base: number; h0: number; segs: Line[] }[] = [];
+  for (const sg of good.slice().sort((a, b) => b.comps.length - a.comps.length)) {
+    const b = bands.find((x) => Math.abs(baseOf(sg) - x.base) < x.h0 * 0.42 && sg.h > x.h0 * 0.5 && sg.h < x.h0 * 2.6);
+    if (b) b.segs.push(sg);
+    else bands.push({ base: baseOf(sg), h0: sg.h, segs: [sg] });
+  }
+  // 2) dentro de cada faixa, da esquerda para a direita, corta onde o espaço é grande demais
+  const rows: Row[] = [];
+  for (const b of bands) {
+    b.segs.sort((x, y) => x.box.x0 - y.box.x0);
+    // Espaço máximo entre palavras: adaptado ao espaço típico desta linha (mono tem espaços largos).
+    const gs = b.segs.slice(1).map((sg, k) => sg.box.x0 - b.segs[k].box.x1).filter((g) => g > 0);
+    const thr = gs.length ? Math.min(b.h0 * 2.6, Math.max(b.h0 * 1.2, median(gs) * 2.2)) : b.h0 * 2.6;
+    let cur: Row | null = null;
+    const flush = () => {
+      if (cur && cur.comps.length >= 2) rows.push(cur);
+      cur = null;
+    };
+    for (const sg of b.segs) {
+      if (cur && sg.box.x0 - (cur as Row).box.x1 < thr) {
+        const r = cur as Row;
+        r.comps.push(...sg.comps);
+        r.box = { x0: Math.min(r.box.x0, sg.box.x0), y0: Math.min(r.box.y0, sg.box.y0), x1: Math.max(r.box.x1, sg.box.x1), y1: Math.max(r.box.y1, sg.box.y1) };
+      } else {
+        flush();
+        cur = { comps: sg.comps.slice(), box: { ...sg.box }, h: sg.h, base: b.base, h0: b.h0 };
+      }
+    }
+    flush();
+  }
+  for (const r of rows) r.h = median(r.comps.map((c) => c.box.y1 - c.box.y0));
+  // Palavras de uma só letra ("é", "e", "a") ficam de fora do filtro: junta-as se estiverem
+  // alinhadas com uma linha boa, mesmo ao lado.
+  for (const sg of segs) {
+    if (good.includes(sg) || sg.comps.length > 2) continue;
+    const row = rows.find((r) => {
+      const ov = Math.min(r.box.y1, sg.box.y1) - Math.max(r.box.y0, sg.box.y0);
+      const gap = Math.max(sg.box.x0 - r.box.x1, r.box.x0 - sg.box.x1);
+      const sh = sg.box.y1 - sg.box.y0;
+      return ov > sh * 0.6 && sh < r.h0 * 2.2 && sh > r.h0 * 0.4 && gap < r.h0 * 2.5 && Math.abs(baseOf(sg) - r.base) < r.h0 * 0.6;
+    });
+    if (row) {
+      row.comps.push(...sg.comps);
+      row.box = { x0: Math.min(row.box.x0, sg.box.x0), y0: Math.min(row.box.y0, sg.box.y0), x1: Math.max(row.box.x1, sg.box.x1), y1: Math.max(row.box.y1, sg.box.y1) };
+    }
+  }
+  for (const r of rows) r.comps.sort((a, b) => a.box.x0 - b.box.x0);
+  return rows.map(({ comps, box, h }) => ({ comps, box, h }));
 }
 
 /** Separa uma linha em palavras pelos espaços entre letras. */
@@ -521,7 +579,6 @@ export async function detectCaptions(
   const colors = textColorCandidates(frames.map((f) => f.img));
   const captions: DetectedCaption[] = [];
   const capRatios: number[] = [];
-  const colorVotes = new Array(colors.length).fill(0);
   const idxs = opts.frameIdx ?? frames.map((_, i) => i);
   // Sem zona marcada: primeiro descobre onde ficam as legendas.
   let band: Band | null = null;
@@ -529,6 +586,15 @@ export async function detectCaptions(
     band = await locateBand(frames, idxs, colors, opts.transcript);
     if (import.meta.env.DEV) console.log('BAND', JSON.stringify(band));
   }
+  // Cores do texto procuradas só na faixa das legendas (o resto do vídeo tem outras cores vivas).
+  {
+    const r: [number, number] | undefined = band ? [band.y0, band.y1] : opts.region ? [opts.region[1], opts.region[3]] : undefined;
+    if (r) {
+      const local = textColorCandidates(idxs.map((i) => frames[i].img), r);
+      for (const c of local) if (!colors.some((k) => colorDist(k, c) < 40)) colors.push(c);
+    }
+  }
+  const colorVotes = new Array(colors.length).fill(0);
 
   for (let k = 0; k < idxs.length; k++) {
     const fi = idxs[k];
@@ -625,6 +691,21 @@ export async function detectCaptions(
           return { box: b, text, emph: false, colorIdx: votes.indexOf(Math.max(...votes)), sure: o.conf >= 85 && text.replace(/[^\p{L}]/gu, '').length >= 2 };
         });
     });
+    // Corta cada linha às palavras lidas a sério (pedaços de fundo ao lado ficam de fora).
+    for (const l of lines) {
+      const real = l.words.filter((w) => w.sure || w.text.replace(/[^\p{L}\p{N}]/gu, '').length >= 2);
+      if (real.length && real.length < l.words.length) {
+        const first = l.words.indexOf(real[0]);
+        const last = l.words.lastIndexOf(real[real.length - 1]);
+        l.words = l.words.slice(first, last + 1);
+        l.box = {
+          x0: Math.min(...l.words.map((w) => w.box.x0)),
+          y0: l.box.y0,
+          x1: Math.max(...l.words.map((w) => w.box.x1)),
+          y1: l.box.y1,
+        };
+      }
+    }
     // Linhas onde o OCR não leu nada são quase sempre ruído (se houver outras com texto).
     const readable = lines.filter((l) => l.words.some((w) => w.text));
     if (readable.length && readable.length < lines.length) {
@@ -657,7 +738,8 @@ export async function detectCaptions(
       if (hh > 4 && letterH[i] > 0) capRatios.push(letterH[i] / hh);
     }
     const base = percentile(letterH.filter((h) => h > 0), 0.3);
-    all.forEach((w, i) => (w.emph = all.length > 1 && letterH[i] > base * 1.35));
+    // Palavras de 1–2 letras medem mal; o destaque por tamanho tem de ser claro.
+    all.forEach((w, i) => (w.emph = all.length > 1 && w.text.replace(/[^\p{L}]/gu, '').length >= 3 && letterH[i] > base * 1.4));
     if (all.length > 0 && all.every((w) => w.emph)) all.forEach((w) => (w.emph = false));
     all.forEach((w) => colorVotes[w.colorIdx]++);
 
@@ -680,11 +762,13 @@ export async function detectCaptions(
   const mainColor = colorVotes.indexOf(Math.max(...colorVotes));
   // Uma cor que aparece numa única palavra por legenda é o destaque da palavra ativa.
   let highlightColor: RGB | null = null;
+  let highlightIdx = -1;
   for (let c = 0; c < colors.length; c++) {
     if (c === mainColor) continue;
     const perCap = captions.map((cp) => cp.lines.flatMap((l) => l.words).filter((w) => w.colorIdx === c).length);
     if (perCap.filter((n) => n === 1).length >= Math.max(1, captions.length * 0.5)) {
       highlightColor = colors[c];
+      highlightIdx = c;
       for (const cp of captions) cp.highlighted = cp.lines.flatMap((l) => l.words).find((w) => w.colorIdx === c)?.text ?? null;
     }
   }
@@ -692,7 +776,7 @@ export async function detectCaptions(
   // a maioria tem letras que sobem ou descem (h, l, p, g…).
   const low = capRatios.filter((r) => r < 0.75).length;
   const uppercase = capRatios.length >= 4 ? low / capRatios.length < 0.25 : undefined;
-  return { captions, colors, mainColor, highlightColor, uppercase };
+  return { captions, colors, mainColor, highlightColor, highlightIdx, uppercase };
 }
 
 /**

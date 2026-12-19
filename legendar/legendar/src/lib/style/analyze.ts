@@ -5,7 +5,11 @@ import type { CaptionStyle } from '../types';
 import { canvasToDataUrl, MediaError, openInput } from '../media/probe';
 import { colorDist, hexToRgb, kmeans, luminance, refineColor, rgbToHex, saturation, snapColor, type RGB } from './colors';
 import { detectCaptions, thinTextMask, type DetectedCaption, type DetectResult, type TimedWord } from './detect';
+import { callGemini, makeClip, type GeminiAnalysis } from './gemini';
 import { matchFont, splitWords, type FontCandidate, type MatchTarget } from './fontMatch';
+import { buildFontFromVideo } from './glyphFont';
+import { saveCustomFont } from '../captions/customFonts';
+import { GOOD_SCORE, identifyFont, isExactMatch, looksMonospace } from './fontId';
 import { analyseMotion } from './motion';
 import { clampBox, colorMask, components, denoise, dilate, maskBounds, maskOf, padBox, rowRuns, samplePixels, toImg, unionOf, type Box, type Img } from './raster';
 
@@ -53,9 +57,28 @@ export interface AnalysisResult {
   reference: { dataUrl: string; lines: string[]; highlighted: string | null; box: [number, number, number, number] };
   notes: string[];
   usedVision: boolean;
+  /** a fonte encontrada é (quase) igual à do vídeo */
+  exactFont: boolean;
+  /** nome da fonte criada a partir do vídeo (se foi preciso) */
+  createdFont: string | null;
+  /** quem ajudou: 'gemini' | 'groq' | 'local' */
+  engine: 'gemini' | 'groq' | 'local';
+  /** variantes de fonte comparadas */
+  fontsTested: number;
+  /** palavras do vídeo (máscaras) para criar a fonte a partir das letras, se preciso */
+  glyphSource: GlyphSample[];
 }
 
-export type AnalysisStep = 'frames' | 'vision' | 'detect' | 'colors' | 'font' | 'motion' | 'done';
+/** Uma palavra do vídeo com texto conhecido e a sua máscara (para criar a fonte). */
+export interface GlyphSample {
+  mask: Uint8Array;
+  w: number;
+  box: Box;
+  text: string;
+  emph: boolean;
+}
+
+export type AnalysisStep = 'frames' | 'detect' | 'ai' | 'vision' | 'colors' | 'font' | 'glyphs' | 'motion' | 'done';
 
 const ANALYSIS_W = 720;
 
@@ -138,7 +161,7 @@ export async function analyseReference(
   preview: { frames: AnalysisFrame[]; duration: number },
   manual: ManualHint | null,
   onStep: (s: AnalysisStep) => void,
-  opts: { cloud: boolean; transcript?: Promise<TimedWord[] | null> } = { cloud: true },
+  opts: { cloud: boolean; gemini?: boolean; deep?: boolean; fontName?: string; transcript?: Promise<TimedWord[] | null>; onProgress?: (msg: string, frac?: number) => void } = { cloud: true },
 ): Promise<AnalysisResult> {
   const notes: string[] = [];
   const frames = preview.frames;
@@ -147,97 +170,118 @@ export async function analyseReference(
 
   // ---------- 1. Onde está a legenda e o que diz ----------
   let vision: VisionAnalysis = {};
+  let gem: GeminiAnalysis | null = null;
   let usedVision = false;
   const obs: CaptionObs[] = [];
   const transcriptP = opts.transcript ?? Promise.resolve(null);
   let detColors: RGB[] = [[255, 255, 255]];
+  const say = opts.onProgress ?? (() => undefined);
 
-  const fromDetection = (det: DetectResult) => {
-    detColors = det.colors;
-    if (import.meta.env.DEV) console.log('DETECT', JSON.stringify(det.captions.map((c) => ({ f: c.frameIdx, box: [c.box.x0, c.box.y0, c.box.x1, c.box.y1].map(Math.round), m: c.marked }))));
-    for (const c of det.captions) {
-      const img = imgs[c.frameIdx];
-      obs.push({
-        frameIdx: c.frameIdx,
-        img,
-        box: clampBox(padBox(c.box, img.w * 0.02, img.h * 0.012), img.w, img.h),
-        lines: c.marked,
-        highlighted: c.highlighted,
-        det: c,
-      });
-    }
-    const letters = det.captions.flatMap((c) => c.marked).join(' ').replace(/[^\p{L}]/gu, '');
-    vision = {
-      found: det.captions.length > 0,
-      textColor: rgbToHex(det.colors[det.mainColor] ?? [255, 255, 255]),
-      highlight: det.highlightColor ? { type: 'color', color: rgbToHex(det.highlightColor) } : { type: 'none' },
-      emphasis: { present: det.captions.some((c) => c.marked.some((l) => l.includes('*'))) },
-      // O OCR troca às vezes maiúsculas/minúsculas: conta a proporção de maiúsculas lidas.
-      uppercase: letters.length > 6 && [...letters].filter((ch) => ch !== ch.toLocaleLowerCase()).length / letters.length > 0.7,
-    };
-  };
-
+  // 1a. Deteção local SEMPRE: dá as caixas exatas das letras (a IA só descreve, não posiciona).
+  onStep('detect');
+  const all = frames.map((f, i) => ({ img: imgs[i], t: f.t }));
+  let det: DetectResult;
   if (manual) {
-    // Só é preciso marcar a zona: o texto é lido por OCR (e corrigido pelo áudio, se houver).
-    onStep('detect');
     const others = frames.map((_, i) => i).filter((i) => i !== manual.frameIndex);
     const [x0, y0, x1, y1] = manual.box;
     const padY = (y1 - y0) * 0.6;
-    const det = await detectCaptions(
-      frames.map((f, i) => ({ img: imgs[i], t: f.t })),
-      { region: [Math.max(0, x0 - 0.15), Math.max(0, y0 - padY), Math.min(1, x1 + 0.15), Math.min(1, y1 + padY)], frameIdx: [manual.frameIndex, ...others.slice(0, 3)], transcript: (await transcriptP) ?? undefined },
-    );
-    if (manual.lines?.length && det.captions[0]?.frameIdx === manual.frameIndex) {
-      // O utilizador escreveu o texto: substitui o que o OCR leu nesse frame.
-      const first = det.captions[0];
-      const typed = manual.lines.join(' ').split(/\s+/).filter(Boolean);
-      const wordsN = first.lines.reduce((n, l) => n + l.words.length, 0);
-      if (typed.length === wordsN) {
-        let k = 0;
-        first.marked = first.lines.map((l) => l.words.map((w) => {
-          const t = typed[k++].replace(/\*/g, '');
-          return w.emph || /\*/.test(typed[k - 1]) ? `*${t}*` : t;
-        }).join(' '));
-      }
-    }
-    fromDetection(det);
-    if (!obs.length) throw new MediaError('Não encontrei texto na zona marcada. Desenha a caixa um pouco maior, à volta da legenda.');
+    det = await detectCaptions(all, {
+      region: [Math.max(0, x0 - 0.15), Math.max(0, y0 - padY), Math.min(1, x1 + 0.15), Math.min(1, y1 + padY)],
+      frameIdx: [manual.frameIndex, ...others.slice(0, 6)],
+      transcript: (await transcriptP) ?? undefined,
+    });
+    if (!det.captions.length) throw new MediaError('Não encontrei texto na zona marcada. Desenha a caixa um pouco maior, à volta da legenda.');
   } else {
-    onStep('vision');
-    // 1.º: IA de visão gratuita (uma única imagem com 3 frames lado a lado, cabe no limite grátis).
-    const pick = pickIndices(frames.length, 3);
-    if (opts.cloud) {
-      try {
-        const strip = await composeStrip(pick.map((i) => frames[i].dataUrl), 300);
-        vision = await callVision([strip], pick.length);
-        usedVision = true;
-        (vision.frames ?? []).forEach((f, k) => {
-          const nb = normBox(f.box);
-          const lines = (f.lines ?? []).map((l) => String(l).trim()).filter(Boolean);
-          if (!f.hasCaption || !nb || !lines.length || k >= pick.length) return;
-          const idx = pick[k];
-          const img = imgs[idx];
-          const box = clampBox(padBox({ x0: nb[0] * img.w, y0: nb[1] * img.h, x1: nb[2] * img.w, y1: nb[3] * img.h }, img.w * 0.03, img.h * 0.015), img.w, img.h);
-          obs.push({ frameIdx: idx, img, box, lines, highlighted: f.highlightedWord ?? null });
-        });
-      } catch (e) {
-        console.warn('Visão indisponível, a usar deteção local', e);
-        usedVision = false;
-        vision = {};
-      }
-    }
-    // 2.º: sem IA (ou se falhou) — deteção local + OCR + áudio.
-    if (!obs.length) {
-      onStep('detect');
-      const det = await detectCaptions(
-        frames.map((f, i) => ({ img: imgs[i], t: f.t })),
-        { frameIdx: pickIndices(frames.length, 5), transcript: (await transcriptP) ?? undefined },
-      );
-      fromDetection(det);
-      usedVision = false;
-    }
-    if (!obs.length) throw new MediaError('Não encontrei legendas neste vídeo. Marca a zona da legenda num frame.');
+    det = await detectCaptions(all, { frameIdx: pickIndices(frames.length, Math.min(frames.length, 8)), transcript: (await transcriptP) ?? undefined });
   }
+
+  // 1b. Gemini (grátis): vê o vídeo e os recortes nítidos das legendas → texto exato, fontes, animação.
+  if (opts.gemini) {
+    onStep('ai');
+    try {
+      say('A preparar um excerto do vídeo para a IA…');
+      const caps = det.captions.slice(0, 4);
+      const crops = await Promise.all(caps.map((c) => cropBlob(imgs[c.frameIdx], c.box)));
+      if (crops.length < 2) for (const k of pickIndices(frames.length, 3 - crops.length)) crops.push(await (await fetch(frames[k].dataUrl)).blob());
+      const clip = await makeClip(file, preview.duration);
+      say('A IA está a ver o vídeo…');
+      const r = await callGemini(clip, crops);
+      gem = r.analysis;
+      usedVision = true;
+      applyAiText(det, caps.length, gem, imgs);
+    } catch (e) {
+      console.warn('Gemini indisponível', e);
+      say('A IA do Google não respondeu; continuo com a análise local.');
+    }
+  }
+  // 1c. Sem Gemini: Groq (uma imagem) só para pistas de estilo e, se a deteção local falhou, para a zona.
+  let groqBoxes: { idx: number; box: Box; lines: string[]; highlighted: string | null }[] = [];
+  if (!gem && opts.cloud && !manual) {
+    onStep('vision');
+    const pick = pickIndices(frames.length, 3);
+    try {
+      const strip = await composeStrip(pick.map((i) => frames[i].dataUrl), 300);
+      vision = await callVision([strip], pick.length);
+      usedVision = true;
+      (vision.frames ?? []).forEach((f, k) => {
+        const nb = normBox(f.box);
+        const lines = (f.lines ?? []).map((l) => String(l).trim()).filter(Boolean);
+        if (!f.hasCaption || !nb || !lines.length || k >= pick.length) return;
+        const img = imgs[pick[k]];
+        groqBoxes.push({ idx: pick[k], box: clampBox(padBox({ x0: nb[0] * img.w, y0: nb[1] * img.h, x1: nb[2] * img.w, y1: nb[3] * img.h }, img.w * 0.03, img.h * 0.015), img.w, img.h), lines, highlighted: f.highlightedWord ?? null });
+      });
+    } catch (e) {
+      console.warn('Visão (Groq) indisponível', e);
+      vision = {};
+    }
+  }
+
+  if (import.meta.env.DEV) console.log('DETECT', JSON.stringify({ colors: det.colors, main: det.mainColor, hl: det.highlightIdx, caps: det.captions.map((c) => ({ f: c.frameIdx, m: c.marked, ci: c.lines.map((l) => l.words.map((w) => w.colorIdx)), lb: c.lines.map((l) => [l.box.x0, l.box.x1]) })) }));
+  // Palavra noutra cor (mesma fonte): sem a IA a dizer que é karaoke, é uma palavra-chave colorida.
+  const colorKeyword = det.highlightIdx >= 0 && gem?.highlight?.type !== 'color' && vision.highlight?.type !== 'color';
+  if (colorKeyword) {
+    for (const c of det.captions) {
+      // A cor decide: palavras-chave são as da outra cor (o tamanho é igual).
+      for (const l of c.lines) for (const w of l.words) w.emph = w.colorIdx === det.highlightIdx;
+      c.marked = c.lines.map((l) => l.words.map((w) => (w.emph ? `*${w.text}*` : w.text)).join(' '));
+      c.highlighted = null;
+    }
+  }
+  // Qualidade da leitura de cada legenda: fica com as bem lidas (se houver várias).
+  const quality = (c: DetectedCaption) => {
+    const ws = c.lines.flatMap((l) => l.words);
+    return ws.length ? ws.filter((w) => w.sure).length / ws.length : 0;
+  };
+  if (det.captions.filter((c) => quality(c) >= 0.5).length >= 2) det.captions = det.captions.filter((c) => quality(c) >= 0.5);
+  if (det.captions.length) {
+    detColors = det.colors;
+    for (const c of det.captions) {
+      const img = imgs[c.frameIdx];
+      obs.push({ frameIdx: c.frameIdx, img, box: clampBox(padBox(c.box, img.w * 0.02, img.h * 0.012), img.w, img.h), lines: c.marked, highlighted: c.highlighted, det: c });
+    }
+    const letters = det.captions.flatMap((c) => c.marked).join(' ').replace(/[^\p{L}]/gu, '');
+    const fromPixels: VisionAnalysis = {
+      found: true,
+      textColor: rgbToHex(det.colors[det.mainColor] ?? [255, 255, 255]),
+      highlight: det.highlightColor && !colorKeyword ? { type: 'color', color: rgbToHex(det.highlightColor) } : { type: 'none' },
+      emphasis: { present: det.captions.some((c) => c.marked.some((l) => l.includes('*'))), ...(colorKeyword && det.highlightColor ? { color: rgbToHex(det.highlightColor) } : {}) },
+      // O OCR troca às vezes maiúsculas/minúsculas: conta a proporção de maiúsculas lidas.
+      uppercase: letters.length > 6 && [...letters].filter((ch) => ch !== ch.toLocaleLowerCase()).length / letters.length > 0.7,
+    };
+    // Pistas da IA têm prioridade sobre as dos píxeis (que só servem de recurso).
+    vision = { ...fromPixels, ...stripBoxes(vision), emphasis: { ...fromPixels.emphasis, ...(vision.emphasis ?? {}) } };
+  } else if (groqBoxes.length) {
+    // A deteção local não viu nada: aceita a zona da IA, mas só se lá houver mesmo letras.
+    for (const g of groqBoxes) {
+      const img = imgs[g.idx];
+      const m = thinTextMask(img, g.box);
+      let ink = 0;
+      for (let k = 0; k < m.mask.length; k++) ink += m.mask[k];
+      if (ink / m.mask.length > 0.02) obs.push({ frameIdx: g.idx, img, box: g.box, lines: g.lines, highlighted: g.highlighted });
+    }
+  }
+  if (gem) vision = { ...vision, ...fromGemini(gem), emphasis: { ...(vision.emphasis ?? {}), ...fromGemini(gem).emphasis } };
+  if (!obs.length) throw new MediaError('Não encontrei legendas neste vídeo. Marca a zona da legenda num frame.');
 
   // ---------- 2. Cores exatas ----------
   onStep('colors');
@@ -454,21 +498,74 @@ export async function analyseReference(
   if (hasEmphasis && !emphTargets.length) notes.push('Vi duas fontes mas não consegui separar as palavras-chave; ajusta a fonte de destaque à mão se for preciso.');
 
   const italicMain = vision.italic ?? false;
-  const bestMain = mainTargets.slice().sort((a, b) => b.text.length - a.text.length).slice(0, 4);
-  const fonts = bestMain.length
-    ? await matchFont(bestMain, { italic: italicMain, guesses: (vision.fontGuesses ?? []).filter((g) => !!findFont(g)), category: vision.fontCategory, weightHint: vision.fontWeight })
-    : [];
-  const top = fonts[0];
+  const bestMain = mainTargets.slice().sort((a, b) => b.text.length - a.text.length).slice(0, 6);
+  // Fonte monoespaçada? (mesma largura por letra em todas as palavras com texto conhecido)
+  const pitchWords = lineObs.flatMap((l) =>
+    l.wordBoxes
+      ? l.words.map((wd, i) => ({ text: wd.text, width: l.wordBoxes![i].x1 - l.wordBoxes![i].x0, height: l.box.y1 - l.box.y0, ok: !!wd.sure && !wd.emph })).filter((x) => x.ok)
+      : [],
+  );
+  const mono = looksMonospace(pitchWords);
+  if (mono) notes.push('As letras têm todas a mesma largura: procurei em fontes de máquina de escrever / monoespaçadas.');
+  onStep('font');
+  const idMain = bestMain.length
+    ? await identifyFont(bestMain, {
+        italic: italicMain,
+        guesses: vision.fontGuesses ?? [],
+        category: mono ? 'mono' : vision.fontCategory,
+        weightHint: vision.fontWeight,
+        monospace: mono,
+        deep: opts.deep,
+        onProgress: say,
+      })
+    : { candidates: [], classifier: [], tested: 0 };
+  let fonts = idMain.candidates;
+  let top = fonts[0];
   if (!top) throw new MediaError('Não foi possível identificar a fonte.');
-  if (top.score < 0.45) notes.push('A fonte original não está no catálogo; escolhi a mais parecida.');
+  let exactFont = isExactMatch(fonts);
+  let createdFont: string | null = null;
+
+  // A fonte não existe no Google Fonts: cria-a a partir das letras do vídeo.
+  if (!exactFont) {
+    onStep('glyphs');
+    try {
+      say('Esta fonte não está no Google Fonts: a criar uma fonte a partir das letras do vídeo…');
+      const words = lineObs.flatMap((l) =>
+        l.wordBoxes ? l.words.map((wd, i) => ({ mask: l.mask, w: l.w, box: l.wordBoxes![i], text: wd.text, ok: !!wd.sure && !wd.emph })).filter((x) => x.ok && x.text) : [],
+      );
+      const gapsPx = lineObs.flatMap((l) => (l.wordBoxes ? l.wordBoxes.slice(1).map((b, i) => b.x0 - l.wordBoxes![i].x1).filter((g) => g > 0) : []));
+      const family = `${(opts.fontName || 'Fonte do vídeo').slice(0, 28)} (vídeo)`;
+      const built = await buildFontFromVideo(words, { family, mono, wordGapPx: gapsPx.length ? median(gapsPx) : undefined, onProgress: say });
+      if (built) {
+        const def = await saveCustomFont({ family, data: built.data, weight: 400, italic: false, category: findFont(top.family)?.category ?? 'display', createdAt: Date.now(), fallback: top.family, chars: built.chars });
+        const mine = await matchFont(bestMain, { italic: null, guesses: [], pool: [def], shortlist: 4 });
+        if (mine[0]) {
+          fonts = [mine[0], ...fonts];
+          if (mine[0].score > top.score) {
+            top = mine[0];
+            exactFont = top.score >= GOOD_SCORE * 0.85;
+            createdFont = family;
+            notes.push(`Esta fonte não existe no Google Fonts: criei "${family}" com ${built.chars.length} letras do vídeo (as outras vêm de ${fonts[1]?.family ?? 'uma fonte parecida'}). Fica guardada no navegador.`);
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('Não foi possível criar a fonte', e);
+    }
+  }
+  if (!exactFont && !createdFont) notes.push(`Não encontrei a fonte exata (a mais parecida: ${top.family}, ${Math.round(top.score * 100)}%).`);
 
   const emphasisFonts = emphTargets.length
-    ? await matchFont(emphTargets.slice(0, 5), {
-        italic: vision.emphasis?.italic ?? null,
-        guesses: (vision.emphasis?.fontGuesses ?? []).filter((g) => !!findFont(g)),
-        category: vision.emphasis?.fontCategory,
-        weightHint: vision.emphasis?.weight,
-      })
+    ? (
+        await identifyFont(emphTargets.slice(0, 5), {
+          italic: vision.emphasis?.italic ?? null,
+          guesses: vision.emphasis?.fontGuesses ?? [],
+          category: vision.emphasis?.fontCategory,
+          weightHint: vision.emphasis?.weight,
+          deep: opts.deep,
+          onProgress: (m, f) => say(`Palavras-chave: ${m}`, f),
+        })
+      ).candidates
     : [];
   let topE: FontCandidate | undefined = emphasisFonts[0];
 
@@ -489,8 +586,14 @@ export async function analyseReference(
     // Palavra-chave "falsa": mesmo tipo de letra e quase o mesmo tamanho → não há destaque.
     const sameKind = findFont(topE.family)?.category === findFont(top.family)?.category && topE.italic === top.italic;
     if (emphasisScale < 1.18 && (sameKind || !usedVision)) {
-      topE = undefined;
-      emphasisScale = 1;
+      if (emphRgb) {
+        // Mesmo tipo de letra mas noutra cor: palavra-chave só por cor.
+        topE = { ...top };
+        emphasisScale = 1;
+      } else {
+        topE = undefined;
+        emphasisScale = 1;
+      }
     }
   }
 
@@ -516,7 +619,7 @@ export async function analyseReference(
 
   // ---------- 4. Animação ----------
   onStep('motion');
-  const centerY = blockCenters.length ? median(blockCenters.map((c) => c.y)) : 0.7;
+  const centerY = blockCenters.length ? median(blockCenters.map((c) => c.y)) : (gem?.layout?.centerY ?? 0.7);
   const centerX = blockCenters.length ? median(blockCenters.map((c) => c.x)) : 0.5;
   const bandH = Math.max(fontSize * Math.max(2, emphasisScale) * 3, 0.12);
   let motion = null as ReturnType<typeof analyseMotion> | null;
@@ -526,7 +629,11 @@ export async function analyseReference(
   } catch (e) {
     console.warn('Análise de movimento falhou', e);
   }
-  if (!motion || motion.events < 2) notes.push('Poucas mudanças de legenda observadas; a animação é uma estimativa.');
+  const PAGE_ANIMS = ['none', 'pop', 'fade', 'slide', 'bounce'] as const;
+  const WORD_ANIMS = ['none', 'reveal', 'fade', 'rise', 'pop'] as const;
+  const gPage = PAGE_ANIMS.find((a) => a === gem?.animation?.page);
+  const gWord = WORD_ANIMS.find((a) => a === gem?.animation?.word);
+  if ((!motion || motion.events < 2) && !gPage) notes.push('Poucas mudanças de legenda observadas; a animação é uma estimativa.');
 
   // ---------- 5. Montar o estilo ----------
   const lineCounts = obs.map((o) => o.lines.length);
@@ -595,12 +702,14 @@ export async function analyseReference(
     maxWidth: round(clamp(maxLineFrac + 0.08, 0.45, 0.92), 3),
     positionY: round(clamp(centerY, 0.08, 0.92), 3),
     positionX: round(clamp(centerX, 0.2, 0.8), 3),
-    pageAnimation: progressive ? 'none' : (motion?.pageAnimation ?? 'pop'),
-    wordAnimation: maxWords > 1 && progressive ? (motion?.wordAnimation === 'reveal' && !vision.partialWords ? 'reveal' : 'fade') : 'none',
+    pageAnimation: gPage ?? (progressive ? 'none' : (motion?.pageAnimation ?? 'pop')),
+    wordAnimation: gWord ?? (maxWords > 1 && progressive ? (motion?.wordAnimation === 'reveal' && !vision.partialWords ? 'reveal' : 'fade') : 'none'),
   });
   if (Math.abs(style.positionX - 0.5) < 0.04) style.positionX = 0.5;
 
-  const refObs = obs.slice().sort((a, b) => b.lines.join(' ').length - a.lines.join(' ').length)[0];
+  // Frame de referência: o mais bem lido (e, entre esses, o com mais texto).
+  const q = (o: CaptionObs) => (o.det ? o.det.lines.flatMap((l) => l.words).filter((w) => w.sure).length / Math.max(1, o.det.lines.flatMap((l) => l.words).length) : 1);
+  const refObs = obs.slice().sort((a, b) => q(b) - q(a) || b.lines.join(' ').length - a.lines.join(' ').length)[0];
   const f = refObs.img;
   onStep('done');
   return {
@@ -615,7 +724,106 @@ export async function analyseReference(
     },
     notes,
     usedVision,
+    exactFont,
+    createdFont,
+    engine: gem ? 'gemini' : usedVision ? 'groq' : 'local',
+    fontsTested: idMain.tested,
+    glyphSource: lineObs.flatMap((l) =>
+      l.wordBoxes ? l.words.map((wd, i) => ({ mask: l.mask, w: l.w, box: l.wordBoxes![i], text: wd.text, emph: wd.emph, sure: !!wd.sure })).filter((g) => g.sure).map(({ sure: _s, ...g }) => (void _s, g)) : [],
+    ),
   };
+}
+
+/** Recorte nítido (JPEG) da zona da legenda, para a IA ler o texto. */
+async function cropBlob(img: Img, b: Box): Promise<Blob> {
+  const padX = (b.x1 - b.x0) * 0.25 + 20;
+  const padY = (b.y1 - b.y0) * 0.5 + 16;
+  const x0 = Math.max(0, Math.floor(b.x0 - padX));
+  const y0 = Math.max(0, Math.floor(b.y0 - padY));
+  const x1 = Math.min(img.w, Math.ceil(b.x1 + padX));
+  const y1 = Math.min(img.h, Math.ceil(b.y1 + padY));
+  const src = new OffscreenCanvas(img.w, img.h);
+  src.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(img.data), img.w, img.h), 0, 0);
+  const k = Math.min(3, Math.max(1, 900 / (x1 - x0)));
+  const c = new OffscreenCanvas(Math.round((x1 - x0) * k), Math.round((y1 - y0) * k));
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(src, x0, y0, x1 - x0, y1 - y0, 0, 0, c.width, c.height);
+  return c.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
+}
+
+function stripBoxes(v: VisionAnalysis): VisionAnalysis {
+  const { frames: _f, ...rest } = v;
+  void _f;
+  return rest;
+}
+
+/** Converte a resposta do Gemini para as pistas usadas pela análise. */
+function fromGemini(g: GeminiAnalysis): VisionAnalysis {
+  const v: VisionAnalysis = {};
+  const f = g.font ?? {};
+  if (f.category) v.fontCategory = f.category;
+  v.fontGuesses = [f.family, ...(f.alternatives ?? [])].filter((x): x is string => typeof x === 'string' && !!x);
+  if (typeof f.weight === 'number') v.fontWeight = f.weight;
+  if (typeof f.italic === 'boolean') v.italic = f.italic;
+  if (typeof f.uppercase === 'boolean') v.uppercase = f.uppercase;
+  if (g.textColor) v.textColor = g.textColor;
+  if (g.stroke) v.stroke = g.stroke;
+  if (g.shadow) v.shadow = g.shadow;
+  if (g.highlight) v.highlight = g.highlight;
+  if (g.lineBackground) v.lineBackground = g.lineBackground;
+  const e = g.emphasis ?? {};
+  v.emphasis = {
+    present: e.present,
+    fontCategory: e.category,
+    fontGuesses: [e.family, ...(e.alternatives ?? [])].filter((x): x is string => typeof x === 'string' && !!x),
+    italic: e.italic,
+    weight: e.weight,
+    sizeRatio: e.sizeRatio,
+    color: e.color,
+  };
+  if (g.layout?.align) v.align = g.layout.align;
+  if (g.layout?.maxLines) v.maxLines = g.layout.maxLines;
+  if (g.layout?.maxWordsVisible) v.maxWordsVisible = g.layout.maxWordsVisible;
+  if (typeof g.punctuation === 'boolean') v.punctuation = g.punctuation;
+  if (typeof g.animation?.wordsAppearOneByOne === 'boolean') v.partialWords = g.animation.wordsAppearOneByOne;
+  return v;
+}
+
+/**
+ * Troca o texto lido por OCR pelo texto lido pela IA (muito mais fiável), recortando de novo as
+ * palavras da linha quando o número de palavras não bate certo.
+ */
+function applyAiText(det: DetectResult, n: number, g: GeminiAnalysis, imgs: Img[]) {
+  for (let i = 0; i < n; i++) {
+    const c = det.captions[i];
+    const ai = g.images?.[i];
+    const lines = (ai?.lines ?? []).map((l) => String(l).trim()).filter(Boolean);
+    if (!c || !ai?.hasCaption || !lines.length) continue;
+    const aiWords = lines.map((l) => l.split(/\s+/).filter(Boolean));
+    const detCount = c.lines.reduce((k, l) => k + l.words.length, 0);
+    const flat = aiWords.flat();
+    if (flat.length === detCount) {
+      let k = 0;
+      for (const l of c.lines)
+        for (const w of l.words) {
+          const t = flat[k++];
+          w.emph = /\*/.test(t);
+          w.text = t.replace(/\*/g, '');
+          w.sure = true;
+        }
+    } else if (aiWords.length === c.lines.length) {
+      // Mesmas linhas, palavras diferentes: volta a dividir cada linha pelo número certo de palavras.
+      c.lines.forEach((l, li) => {
+        const want = aiWords[li];
+        const boxes = splitWords(c.mask, imgs[c.frameIdx].w, l.box, want.length);
+        if (!boxes) return;
+        l.words = boxes.map((b, k) => ({ box: b, text: want[k].replace(/\*/g, ''), emph: /\*/.test(want[k]), colorIdx: 0, sure: true }));
+      });
+    } else continue;
+    c.marked = c.lines.map((l) => l.words.map((w) => (w.emph ? `*${w.text}*` : w.text)).join(' '));
+    if (ai.highlightedWord) c.highlighted = ai.highlightedWord;
+  }
 }
 
 /** Apaga componentes ligados muito grandes (áreas de fundo, não letras). */

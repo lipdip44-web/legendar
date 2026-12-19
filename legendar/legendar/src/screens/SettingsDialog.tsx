@@ -6,8 +6,12 @@ import { Modal, Option } from '../components/ui';
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { settings, setSettings } = useApp();
   const [cloud, setCloud] = useState<boolean | null>(null);
+  const [gemini, setGemini] = useState<boolean | null>(null);
   useEffect(() => {
-    cloudHealth().then((h) => setCloud(h.cloud));
+    cloudHealth().then((h) => {
+      setCloud(h.cloud);
+      setGemini(!!h.gemini);
+    });
   }, []);
 
   return (
@@ -44,6 +48,21 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           </div>
         </>
       )}
+      <div className="group-title" style={{ marginTop: 18 }}>
+        <span>Copiar estilo</span>
+      </div>
+      <div className="engine-status">
+        <div>
+          <b>Google Gemini (grátis)</b>
+          <span>Vê o vídeo: texto exato, fontes e animação.</span>
+          {gemini === null ? null : gemini ? <span className="pill ok">Ativo</span> : <span className="pill warn">Sem chave</span>}
+        </div>
+        <div>
+          <b>Reconhecedor de fontes + criação de fontes</b>
+          <span>No teu navegador: ~1900 fontes do Google; se a fonte não existir, cria-a a partir do vídeo.</span>
+          <span className="pill ok">Sempre</span>
+        </div>
+      </div>
       {cloud === false && settings.engine === 'cloud' && (
         <div className="notice warn" style={{ marginTop: 10 }}>
           O servidor ainda não tem a chave GROQ_API_KEY. Até lá, o site usa o motor local automaticamente.

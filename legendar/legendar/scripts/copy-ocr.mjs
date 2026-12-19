@@ -24,3 +24,4 @@ for (const [src, dst] of files) {
   copyFileSync(p, join(out, dst));
 }
 console.log(`ocr: ${files.length} ficheiros copiados para public/ocr`);
+

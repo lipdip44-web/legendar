@@ -1,17 +1,23 @@
-import { allVariants, findFont, fontFileUrl, nearestWeight, type FontDef } from './fontCatalog';
+import { allVariants, findFont, fontFileUrl, loadGoogleCatalog, nearestWeight, type FontDef } from './fontCatalog';
+import { loadCustomFonts } from './customFonts';
 
 const loaded = new Map<string, Promise<void>>();
 
 /** Carrega (uma vez) a fonte indicada e espera até estar pronta para o canvas. */
 export function ensureFont(family: string, weight: number, italic = false): Promise<void> {
   const def = findFont(family);
-  if (!def) return Promise.resolve();
+  if (!def) {
+    // Fonte do Google ou criada a partir de um vídeo: carrega o catálogo e tenta de novo.
+    return Promise.all([loadGoogleCatalog().catch(() => []), loadCustomFonts().catch(() => [])]).then(() =>
+      findFont(family) ? ensureFont(family, weight, italic) : undefined,
+    );
+  }
   const realItalic = italic && def.italics.length > 0;
   const w = nearestWeight(def, weight, realItalic);
   const k = `${def.family}::${w}::${realItalic ? 'i' : 'n'}`;
   let p = loaded.get(k);
   if (!p) {
-    p = loadFace(def, w, realItalic).catch((err) => {
+    p = Promise.all([loadFace(def, w, realItalic), def.fallback ? ensureFont(def.fallback, weight, false) : undefined]).then(() => undefined).catch((err) => {
       loaded.delete(k);
       console.warn('Falha a carregar fonte', k, err);
     });
@@ -21,7 +27,8 @@ export function ensureFont(family: string, weight: number, italic = false): Prom
 }
 
 async function loadFace(def: FontDef, weight: number, italic: boolean) {
-  const face = new FontFace(def.family, `url(${fontFileUrl(def, weight, italic)}) format('woff2')`, {
+  const url = fontFileUrl(def, weight, italic);
+  const face = new FontFace(def.family, `url(${url})${def.src === 'custom' ? '' : " format('woff2')"}`, {
     weight: String(weight),
     style: italic ? 'italic' : 'normal',
     display: 'block',
@@ -45,9 +52,17 @@ export function ensureStyleFonts(style: {
   return Promise.all(ps).then(() => undefined);
 }
 
-/** Carrega todas as variantes do catálogo (usado pela identificação de fontes). */
+/** Carrega todas as variantes do catálogo local (usado pela identificação de fontes). */
 export async function ensureAllFonts(): Promise<void> {
   await Promise.all(allVariants().map((v) => ensureFont(v.def.family, v.weight, v.italic)));
+}
+
+/** Já está carregada? (sem esperar) */
+export function isFontReady(family: string, weight: number, italic = false): boolean {
+  const def = findFont(family);
+  if (!def) return false;
+  const realItalic = italic && def.italics.length > 0;
+  return loaded.has(`${def.family}::${nearestWeight(def, weight, realItalic)}::${realItalic ? 'i' : 'n'}`);
 }
 
 /** String CSS de fonte para o canvas. */
@@ -55,5 +70,7 @@ export function fontString(family: string, weight: number, sizePx: number, itali
   const def = findFont(family);
   const w = def ? nearestWeight(def, weight, italic) : weight;
   const generic = def?.category === 'serif' ? 'serif' : def?.category === 'mono' ? 'monospace' : 'sans-serif';
-  return `${italic ? 'italic ' : ''}${w} ${sizePx.toFixed(2)}px "${def?.family ?? family}", ${generic}`;
+  // Itálico só se a fonte tiver itálico verdadeiro (senão o navegador inclina a normal).
+  const fb = def?.fallback ? `"${def.fallback}", ` : '';
+  return `${italic ? 'italic ' : ''}${w} ${sizePx.toFixed(2)}px "${def?.family ?? family}", ${fb}${generic}`;
 }

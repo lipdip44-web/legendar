@@ -1,8 +1,8 @@
-import { allVariants, type FontCategory } from '../captions/fontCatalog';
-import { ensureAllFonts, fontString } from '../captions/fonts';
+import { allVariants, nearestWeight, type FontCategory, type FontDef } from '../captions/fontCatalog';
+import { ensureAllFonts, ensureFont, fontString } from '../captions/fonts';
 
-const SPACINGS = [0, -0.035];
-import { blur3, maskBounds, resampleMask, softIoU, type Box } from './raster';
+const SPACINGS = [0, -0.035, 0.04];
+import { blur3, maskBounds, resampleMask, type Box } from './raster';
 
 export interface FontCandidate {
   family: string;
@@ -19,7 +19,7 @@ export interface FontCandidate {
   inks: number[];
 }
 
-const TH = 40; // altura normalizada da comparação
+const TH = 52; // altura normalizada da comparação (mais alta = distingue fontes parecidas)
 
 export interface MatchTarget {
   /** Máscara binária (0/1) */
@@ -36,21 +36,90 @@ export interface MatchTarget {
  * Compara a forma real do texto no vídeo com o mesmo texto desenhado em cada variante do
  * catálogo e devolve as mais parecidas. Funciona 100% no navegador.
  */
-export async function matchFont(
-  targets: MatchTarget[],
-  opts: { italic: boolean | null; guesses: string[]; category?: FontCategory; weightHint?: number },
-): Promise<FontCandidate[]> {
-  await ensureAllFonts();
+export interface MatchOpts {
+  italic: boolean | null;
+  guesses: string[];
+  category?: FontCategory;
+  weightHint?: number;
+  /** Famílias a testar (por omissão: catálogo local). Fontes remotas são descarregadas. */
+  pool?: FontDef[];
+  /** Variantes exatas a testar sempre (ex.: sugestões do reconhecedor) */
+  extra?: { family: string; weight: number; italic: boolean }[];
+  /** Quantas variantes passam do pré-filtro para a comparação completa */
+  shortlist?: number;
+  onProgress?: (done: number, total: number) => void;
+}
+
+/** Variantes de uma família a testar (pesos perto da pista, itálico conforme pedido). */
+function variantsOf(def: FontDef, opts: MatchOpts): { def: FontDef; weight: number; italic: boolean }[] {
+  const out: { def: FontDef; weight: number; italic: boolean }[] = [];
+  const pick = (list: number[]) => {
+    if (!opts.weightHint || list.length <= 3) return list;
+    return list
+      .slice()
+      .sort((a, b) => Math.abs(a - opts.weightHint!) - Math.abs(b - opts.weightHint!))
+      .slice(0, 3);
+  };
+  if (opts.italic !== true || !def.italics.length) for (const w of pick(def.weights)) out.push({ def, weight: w, italic: false });
+  if (opts.italic !== false) for (const w of pick(def.italics)) out.push({ def, weight: w, italic: true });
+  return out;
+}
+
+/** Carrega fontes em paralelo (limitado), sem deixar uma fonte lenta parar tudo. */
+async function loadAll(vs: { def: FontDef; weight: number; italic: boolean }[], onProgress?: (d: number, t: number) => void) {
+  let i = 0;
+  let done = 0;
+  const ok = new Set<number>();
+  const worker = async () => {
+    while (i < vs.length) {
+      const k = i++;
+      const v = vs[k];
+      const t = new Promise<void>((r) => setTimeout(r, 12000));
+      await Promise.race([ensureFont(v.def.family, v.weight, v.italic), t]);
+      if (document.fonts.check(fontString(v.def.family, v.weight, 20, v.italic))) ok.add(k);
+      onProgress?.(++done, vs.length);
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+  return vs.filter((_, k) => ok.has(k));
+}
+
+/**
+ * Compara a forma real do texto no vídeo com o mesmo texto desenhado em cada variante e
+ * devolve as mais parecidas. Funciona 100% no navegador.
+ */
+export async function matchFont(targets: MatchTarget[], opts: MatchOpts): Promise<FontCandidate[]> {
   const isUsable = (t: MatchTarget) => t.text.replace(/[^\p{L}\p{N}]/gu, '').length >= 2 && t.box.y1 - t.box.y0 >= 6;
   const usable = targets.filter(isUsable);
   if (!usable.length) return [];
   const indexOf = targets.map((t) => usable.indexOf(t));
 
+  let variants: { def: FontDef; weight: number; italic: boolean }[];
+  if (opts.pool) {
+    variants = opts.pool.flatMap((d) => variantsOf(d, opts));
+    for (const e of opts.extra ?? []) {
+      const d = opts.pool.find((p) => p.family === e.family);
+      if (d && !variants.some((v) => v.def === d && v.weight === e.weight && v.italic === e.italic)) variants.push({ def: d, weight: nearestWeight(d, e.weight, e.italic), italic: e.italic && d.italics.length > 0 });
+    }
+    variants = await loadAll(variants, opts.onProgress);
+  } else {
+    await ensureAllFonts();
+    variants = allVariants();
+  }
+  if (!variants.length) return [];
+
   const prepared = usable.map((t) => {
     const bw = t.box.x1 - t.box.x0;
     const bh = t.box.y1 - t.box.y0;
     const tw = Math.max(8, Math.round((TH * bw) / bh));
-    return { ...t, ar: bw / bh, tw, vec: blur3(resampleMask(t.mask, t.w, t.box, tw, TH), tw, TH) };
+    const raw = resampleMask(t.mask, t.w, t.box, tw, TH);
+    let fill = 0;
+    const bin = new Float32Array(raw.length);
+    for (let k = 0; k < raw.length; k++) {
+      bin[k] = raw[k] >= 0.5 ? 1 : 0;
+      fill += bin[k];
+    }
+    return { ...t, ar: bw / bh, tw, bin: blur3(bin, tw, TH), fill: fill / raw.length };
   });
 
   const canvas = new OffscreenCanvas(2400, 260);
@@ -58,8 +127,7 @@ export async function matchFont(
   const results: FontCandidate[] = [];
 
   // Pré-filtro rápido (sem desenhar): proporção largura/altura do texto em cada variante.
-  // Só as mais prováveis passam para a comparação píxel a píxel — muito mais rápido em PCs fracos.
-  const quick = allVariants().map((v) => {
+  const quick = variants.map((v) => {
     let err = 0;
     for (const t of prepared) {
       ctx.font = fontString(v.def.family, v.weight, 100, v.italic);
@@ -67,18 +135,20 @@ export async function matchFont(
       const m = ctx.measureText(t.text);
       const inkH = Math.max(1, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent);
       const ar0 = (m.actualBoundingBoxRight + m.actualBoundingBoxLeft) / inkH;
-      // Considera também o espaçamento apertado (reduz a largura).
       const ar1 = (ar0 * inkH - 3.5 * Math.max(0, t.text.length - 1)) / inkH;
-      err += Math.min(Math.abs(Math.log(ar0 / t.ar)), Math.abs(Math.log(Math.max(0.1, ar1) / t.ar)));
+      const ar2 = (ar0 * inkH + 4 * Math.max(0, t.text.length - 1)) / inkH;
+      err += Math.min(Math.abs(Math.log(ar0 / t.ar)), Math.abs(Math.log(Math.max(0.1, ar1) / t.ar)), Math.abs(Math.log(ar2 / t.ar)));
     }
-    const guessed = opts.guesses.some((g) => g.toLowerCase() === v.def.family.toLowerCase());
-    return { v, err: err / prepared.length - (guessed ? 0.08 : 0) - (opts.category && v.def.category === opts.category ? 0.03 : 0) };
+    const guessed = opts.guesses.some((g) => g.toLowerCase() === v.def.family.toLowerCase()) || (opts.extra ?? []).some((e) => e.family === v.def.family);
+    return { v, guessed, err: err / prepared.length - (guessed ? 0.08 : 0) - (opts.category && v.def.category === opts.category ? 0.03 : 0) };
   });
   quick.sort((a, b) => a.err - b.err);
-  const shortlist = quick.slice(0, 36).map((q) => q.v);
+  const limit = opts.shortlist ?? 36;
+  const shortlist = [...quick.slice(0, limit), ...quick.slice(limit).filter((q) => q.guessed)].map((q) => q.v);
 
+  let n = 0;
   for (const { def, weight, italic } of shortlist) {
-    // Testa também espaçamento apertado (muito usado em legendas modernas).
+    if (++n % 12 === 0) await new Promise((r) => setTimeout(r, 0)); // não bloquear a página
     let best = { score: -1, ink: 0, ls: 0, inks: [] as number[] };
     for (const ls of SPACINGS) {
       let total = 0;
@@ -89,8 +159,8 @@ export async function matchFont(
         inks.push(r ? r.inkAt100 : NaN);
         if (!r) continue;
         const arC = (r.box.x1 - r.box.x0) / (r.box.y1 - r.box.y0);
-        const vec = blur3(resampleMask(r.mask, r.w, r.box, t.tw, TH), t.tw, TH);
-        const shape = softIoU(t.vec, vec);
+        const raw = resampleMask(r.mask, r.w, r.box, t.tw, TH);
+        const shape = shapeScore(t.bin, t.fill, raw, t.tw, TH);
         const arPenalty = Math.exp(-3.2 * Math.abs(Math.log(arC / t.ar)));
         total += shape * arPenalty;
         ink += r.inkAt100;
@@ -99,10 +169,9 @@ export async function matchFont(
       if (sc > best.score) best = { score: sc, ink: ink / prepared.length, ls, inks };
     }
     let score = best.score;
-    // Pequenas preferências (desempate) pelas pistas da IA de visão.
     const gi = opts.guesses.findIndex((g) => g.toLowerCase() === def.family.toLowerCase());
-    if (gi >= 0) score *= 1.04 - gi * 0.01;
-    if (opts.category && def.category === opts.category) score *= 1.02;
+    if (gi >= 0) score *= 1.03 - Math.min(gi, 3) * 0.007;
+    if (opts.category && def.category === opts.category) score *= 1.015;
     if (opts.weightHint && Math.abs(weight - opts.weightHint) <= 100) score *= 1.01;
     if (opts.italic !== null && italic !== opts.italic) score *= 0.9;
     ctx.font = fontString(def.family, weight, 100, italic);
@@ -111,6 +180,49 @@ export async function matchFont(
     results.push({ family: def.family, weight, italic, score, letterSpacing: best.ls, capAt100, inkHeightAt100: best.ink, inks: indexOf.map((i) => (i >= 0 ? best.inks[i] : NaN)) });
   }
   return results.sort((a, b) => b.score - a.score);
+}
+
+/**
+ * Semelhança de forma entre o texto do vídeo e o desenhado: primeiro iguala a quantidade de
+ * tinta (a compressão do vídeo engrossa/afina os traços), depois compara a forma das letras,
+ * aceitando pequenos desvios de 1 píxel. A diferença de espessura pesa pouco à parte.
+ */
+function shapeScore(tBlur: Float32Array, tFill: number, cand: Float32Array, w: number, h: number): number {
+  const n = cand.length;
+  const sorted = Float32Array.from(cand).sort();
+  const k = Math.min(n - 1, Math.max(0, Math.floor(n * (1 - tFill))));
+  const tau = Math.max(0.05, Math.min(0.95, sorted[k]));
+  const bin = new Float32Array(n);
+  let cFill = 0;
+  for (let i = 0; i < n; i++) {
+    bin[i] = cand[i] >= 0.5 ? 1 : 0;
+    cFill += bin[i];
+  }
+  cFill /= n;
+  const norm = new Float32Array(n);
+  for (let i = 0; i < n; i++) norm[i] = cand[i] >= tau ? 1 : 0;
+  const cb = blur3(norm, w, h);
+  let best = 0;
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      let inter = 0;
+      let uni = 0;
+      for (let y = 0; y < h; y++) {
+        const yy = y + dy;
+        for (let x = 0; x < w; x++) {
+          const a = tBlur[y * w + x];
+          const xx = x + dx;
+          const b = yy >= 0 && yy < h && xx >= 0 && xx < w ? cb[yy * w + xx] : 0;
+          inter += a < b ? a : b;
+          uni += a > b ? a : b;
+        }
+      }
+      const v = uni ? inter / uni : 0;
+      if (v > best) best = v;
+    }
+  // Espessura: penalização suave (para escolher o peso certo sem esconder a forma).
+  const weightPen = Math.exp(-0.6 * Math.abs(Math.log(Math.max(0.01, cFill) / Math.max(0.01, tFill))));
+  return best * weightPen;
 }
 
 function setLs(ctx: OffscreenCanvasRenderingContext2D, em: number) {

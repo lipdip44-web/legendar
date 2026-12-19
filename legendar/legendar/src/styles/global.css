@@ -1975,3 +1975,194 @@ textarea.input {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Escolher fonte ---------- */
+.font-btn {
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+}
+.fb-top {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.fb-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.fb-cats button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-3);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.fb-cats button.on {
+  background: var(--accent-soft);
+  border-color: rgba(34, 195, 220, 0.45);
+  color: var(--accent-text);
+}
+.fb-list {
+  height: min(56vh, 520px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 -6px;
+  padding: 0 6px;
+}
+.fb-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--panel-3);
+  color: var(--text);
+  text-align: left;
+  flex: none;
+}
+.fb-row:hover {
+  background: var(--panel-4);
+}
+.fb-row.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.fb-sample {
+  font-size: 22px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  transition: opacity 0.2s;
+}
+.fb-name {
+  font-size: 12px;
+  color: var(--muted);
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.fb-empty {
+  padding: 30px;
+  text-align: center;
+  color: var(--muted);
+}
+.fb-name .tag {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--panel-4);
+  color: var(--accent-text);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.lab-progress {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel-3);
+  font-size: 12.5px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lab-progress .bar {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--panel-4);
+  overflow: hidden;
+}
+.lab-progress .bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s;
+}
+
+/* ---------- Zona de carregar ficheiros (Copiar estilo) ---------- */
+.dropzone {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  min-height: 150px;
+  padding: 24px;
+  border-radius: var(--r-lg);
+  border: 1.5px dashed #444;
+  background: var(--panel-2);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.dropzone:hover,
+.dropzone.drag {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.dz-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: #062429;
+  flex: none;
+}
+.dropzone strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 650;
+}
+.dropzone .dz-hint {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.engine-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.engine-status > div {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel-3);
+  font-size: 13px;
+}
+.engine-status b {
+  grid-column: 1;
+}
+.engine-status span:not(.pill) {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: 12px;
+}
+.engine-status .pill {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+}

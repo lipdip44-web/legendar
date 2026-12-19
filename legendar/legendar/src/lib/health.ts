@@ -1,10 +1,16 @@
-let healthCache: Promise<{ cloud: boolean }> | null = null;
+export interface Health {
+  /** Groq (transcrição grátis) configurado */
+  cloud: boolean;
+  /** Google Gemini (análise de vídeo grátis) configurado */
+  gemini?: boolean;
+}
+let healthCache: Promise<Health> | null = null;
 
-/** Pergunta ao servidor se os motores gratuitos na nuvem (Groq) estão configurados. */
-export function cloudHealth(): Promise<{ cloud: boolean }> {
+/** Pergunta ao servidor que motores gratuitos na nuvem estão configurados. */
+export function cloudHealth(): Promise<Health> {
   if (!healthCache) {
     healthCache = fetch('/api/health')
-      .then((r) => (r.ok ? (r.json() as Promise<{ cloud: boolean }>) : { cloud: false }))
+      .then((r) => (r.ok ? (r.json() as Promise<Health>) : { cloud: false }))
       .catch(() => ({ cloud: false }));
   }
   return healthCache;

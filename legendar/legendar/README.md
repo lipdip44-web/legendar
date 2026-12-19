@@ -24,6 +24,7 @@ Se a chave não estiver configurada, ou se o limite gratuito acabar, o site pass
 2. **Envia este projeto para o GitHub** (repositório novo, privado ou público).
 3. Em https://vercel.com → *Add New… → Project* → importa o repositório. A Vercel deteta o Vite sozinha.
 4. Em *Environment Variables* adiciona `GROQ_API_KEY` com a tua chave.
+5. (Recomendado, grátis) Cria uma chave do Google Gemini em [aistudio.google.com/apikey](https://aistudio.google.com/apikey) e adiciona `GEMINI_API_KEY`. É o que torna o "Copiar estilo" inteligente: a IA vê o vídeo (texto exato, fontes, animação). Depois de adicionar a variável, faz *Redeploy*.
 5. Clica em *Deploy*. Pronto.
 
 Sem GitHub, também podes usar a linha de comandos: `npm i -g vercel`, depois `vercel` na pasta do projeto e `vercel env add GROQ_API_KEY`.
@@ -49,6 +50,16 @@ Abre http://localhost:5173. As funções de `/api` correm no próprio servidor d
 - **Chrome ou Edge (recomendado)**: tudo funciona, incluindo o motor local com WebGPU.
 - **Safari 17+**: funciona; o motor local é mais lento.
 - **Firefox**: a exportação de vídeo depende do suporte H.264 do sistema.
+
+## Copiar estilo: como identifica a fonte
+
+1. **Deteção local** (top-hat + OCR Tesseract no navegador): caixas exatas de cada letra e palavra.
+2. **Google Gemini** (opcional, grátis): vê um excerto de 15 s do vídeo e recortes nítidos → texto exato, fontes prováveis, cores, animação. Se um modelo não existir ou a quota acabar, tenta o seguinte (`GEMINI_MODELS`).
+3. **Reconhecedor neuronal** [storia-ai/font-classify](https://github.com/storia-ai/font-classify) (~3500 variantes do Google Fonts, ONNX no navegador, ~64 MB descarregados uma vez e guardados em cache).
+4. **Comparação letra a letra** com as candidatas e, se preciso, com todas as fontes do Google da mesma categoria (catálogo `public/gfonts.json`, ~1900 famílias, carregadas a pedido de fonts.gstatic.com).
+5. **Fonte criada a partir do vídeo**: se nenhuma fonte for igual, as letras do vídeo são recortadas, vetorizadas e guardadas como fonte OpenType no navegador (as letras que não apareceram vêm da fonte mais parecida).
+
+Para atualizar o catálogo do Google Fonts: `npx google-font-metadata` não é preciso — basta `npm pack google-font-metadata`, extrair e correr `node scripts/build-gfonts.mjs <pasta>/data/google-fonts-v1.json`.
 
 ## Limites do plano gratuito do Groq
 

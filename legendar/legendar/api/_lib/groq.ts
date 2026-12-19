@@ -41,3 +41,8 @@ export async function forwardGroqError(res: Response): Promise<Response> {
   }
   return errorResponse('upstream', detail || `O Groq respondeu com o erro ${res.status}.`, 502);
 }
+
+export function geminiKey(): string | null {
+  const k = process.env.GEMINI_API_KEY;
+  return k && k.trim() ? k.trim() : null;
+}

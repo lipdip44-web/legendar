@@ -19,13 +19,14 @@ import { Group, Steps } from '../components/ui';
 type Phase = { kind: 'pick' } | { kind: 'loading' } | { kind: 'mark'; reason?: string } | { kind: 'analyzing'; step: AnalysisStep } | { kind: 'result' } | { kind: 'error'; message: string };
 
 const STEPS_AUTO = [
-  { key: 'vision', label: 'A localizar a legenda' },
-  { key: 'detect', label: 'A ler o texto da legenda' },
+  { key: 'detect', label: 'A localizar e ler as legendas' },
+  { key: 'ai', label: 'A IA está a ver o vídeo' },
+  { key: 'vision', label: 'A pedir pistas de estilo à IA' },
   { key: 'colors', label: 'A medir as cores exatas' },
-  { key: 'font', label: 'A identificar as fontes' },
+  { key: 'font', label: 'A identificar as fontes (pode demorar)' },
+  { key: 'glyphs', label: 'A criar a fonte a partir do vídeo' },
   { key: 'motion', label: 'A analisar a animação' },
 ];
-const STEPS_MANUAL = STEPS_AUTO.slice(1);
 
 const ANIM_LABEL: Record<string, string> = { none: 'Corte', pop: 'Pop', bounce: 'Salto', slide: 'Subir', fade: 'Fade', reveal: 'Uma a uma', rise: 'Subir' };
 
@@ -43,6 +44,9 @@ export function StyleLab() {
 
   const transcriptRef = useRef<Promise<TimedWord[] | null> | null>(null);
   const cloudRef = useRef(false);
+  const geminiRef = useRef(false);
+  const [progress, setProgress] = useState<{ msg: string; frac?: number } | null>(null);
+  const t0 = useRef(0);
 
   // Prepara já as fontes e o OCR em segundo plano (a análise fica mais rápida).
   useEffect(() => {
@@ -54,10 +58,11 @@ export function StyleLab() {
     setFile(f);
     setPhase({ kind: 'loading' });
     try {
-      const pv = await sampleFrames(f, 8);
+      const pv = await sampleFrames(f, 10);
       setPreview(pv);
-      const { cloud } = await cloudHealth();
+      const { cloud, gemini } = await cloudHealth();
       cloudRef.current = cloud;
+      geminiRef.current = !!gemini;
       // A transcrição do áudio corrige o texto lido nas legendas (o que se diz é o que está escrito).
       transcriptRef.current = cloud
         ? transcribe(f, pv.duration, { engine: 'cloud', language: 'auto', localModel: 'base', emphasis: false }, () => undefined)
@@ -72,14 +77,21 @@ export function StyleLab() {
 
   const analyse = async (f: File, pv: { frames: AnalysisFrame[]; duration: number }, manual: ManualHint | null) => {
     setUsedManual(!!manual);
-    setPhase({ kind: 'analyzing', step: manual ? 'detect' : 'vision' });
+    setPhase({ kind: 'analyzing', step: 'detect' });
+    setProgress(null);
+    t0.current = Date.now();
     try {
       const r = await analyseReference(f, pv, manual, (step) => setPhase({ kind: 'analyzing', step }), {
         cloud: cloudRef.current,
+        gemini: geminiRef.current,
+        deep: true,
+        fontName: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim(),
         transcript: transcriptRef.current ?? undefined,
+        onProgress: (msg, frac) => setProgress({ msg, frac }),
       });
       setResult(r);
       setStyle(r.style);
+      if (import.meta.env.DEV) (window as unknown as { __lab: unknown }).__lab = r;
       setName(f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 40) || 'Meu estilo');
       setPhase({ kind: 'result' });
     } catch (e) {
@@ -121,7 +133,7 @@ export function StyleLab() {
           <div className="panel lab-intro">
             <div className="card">
               <h1>Copia o estilo de qualquer vídeo</h1>
-              <p>Carrega um vídeo vertical com as legendas de que gostas. O Legendar identifica as fontes (incluindo palavras-chave numa segunda fonte), as cores, o tamanho, a posição, o alinhamento e a animação.</p>
+              <p>Carrega um vídeo vertical com as legendas de que gostas. O Legendar identifica as fontes (mesmo as raras), as palavras-chave, as cores, o tamanho, a posição e a animação. Uma análise completa pode levar alguns minutos.</p>
               <div
                 className={`dropzone${drag ? ' drag' : ''}`}
                 role="button"
@@ -161,13 +173,13 @@ export function StyleLab() {
               </div>
               <div className="feature-list">
                 <div>
-                  <b>Duas fontes</b>texto normal + palavras-chave em destaque
+                  <b>~1900 fontes</b>todo o Google Fonts; se não existir, cria a fonte a partir do vídeo
                 </div>
                 <div>
-                  <b>Medições exatas</b>cores, tamanho e posição ao píxel
+                  <b>Medições exatas</b>cores, tamanho, posição e palavras-chave ao píxel
                 </div>
                 <div>
-                  <b>Animação</b>pop, fade, palavra a palavra…
+                  <b>Animação</b>a IA vê o vídeo: pop, fade, palavra a palavra…
                 </div>
               </div>
             </div>
@@ -179,8 +191,27 @@ export function StyleLab() {
         <div className="lab single">
           <div className="panel lab-intro">
             <div className="card" style={{ width: 'min(100%, 420px)', textAlign: 'left' }}>
-              <h3 style={{ fontSize: 16, marginBottom: 14 }}>A analisar o estilo…</h3>
-              <Steps steps={[{ key: 'loading', label: 'A ler o vídeo' }, ...(usedManual ? STEPS_MANUAL : STEPS_AUTO)]} current={phase.kind === 'loading' ? 'loading' : phase.step} />
+              <h3 style={{ fontSize: 16, marginBottom: 6 }}>A analisar o estilo…</h3>
+              <p className="subtle" style={{ fontSize: 12.5, margin: '0 0 14px' }}>
+                Para ficar igual, comparo letra a letra com centenas de fontes. Pode levar alguns minutos — o estilo fica guardado no teu navegador.
+              </p>
+              <Steps
+                steps={[
+                  { key: 'loading', label: 'A ler o vídeo' },
+                  ...STEPS_AUTO.filter((x) => (x.key !== 'ai' || geminiRef.current) && (x.key !== 'vision' || (!geminiRef.current && cloudRef.current && !usedManual)) && x.key !== 'glyphs'),
+                ]}
+                current={phase.kind === 'loading' ? 'loading' : phase.step === 'glyphs' ? 'font' : phase.step}
+              />
+              {phase.kind === 'analyzing' && progress && (
+                <div className="lab-progress">
+                  <span>{progress.msg}</span>
+                  {progress.frac !== undefined && (
+                    <div className="bar">
+                      <i style={{ width: `${Math.round(Math.min(1, progress.frac) * 100)}%` }} />
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -316,13 +347,14 @@ export function StyleLab() {
 }
 
 function sampleText(result: AnalysisResult, emphasis: boolean): string {
-  const words = result.reference.lines.join(' ').split(/\s+/);
-  const pick = words.filter((w) => w.includes('*') === emphasis).map((w) => w.replace(/\*/g, ''));
-  return (pick.join(' ') || words.join(' ').replace(/\*/g, '')).slice(0, 24);
+  // Junta palavras de todos os frames analisados (mais letras → comparação mais fácil a olho).
+  const words = result.glyphSource.length ? result.glyphSource.map((g) => (g.emph ? `*${g.text}*` : g.text)) : result.reference.lines.join(' ').split(/\s+/);
+  const pick = [...new Set(words.filter((w) => w.includes('*') === emphasis).map((w) => w.replace(/\*/g, '')))];
+  const text = pick.join(' ') || words.join(' ').replace(/\*/g, '');
+  return text.length > 26 ? text.slice(0, 26).replace(/\s+\S*$/, '') : text;
 }
 
 function FontCandidates({ fonts, sample, style, which, onPick }: { fonts: FontCandidate[]; sample: string; style: CaptionStyle; which: 'main' | 'emphasis'; onPick: (f: FontCandidate) => void }) {
-  const top = fonts[0]?.score ?? 1;
   useEffect(() => {
     fonts.forEach((f) => void ensureFont(f.family, f.weight, f.italic));
   }, [fonts]);
@@ -337,7 +369,7 @@ function FontCandidates({ fonts, sample, style, which, onPick }: { fonts: FontCa
             </span>
             <span className="score">
               {f.family} {f.weight}
-              {f.italic ? ' it.' : ''} · {Math.round((f.score / top) * 100)}%
+              {f.italic ? ' it.' : ''} · {Math.round(Math.min(1, f.score) * 100)}% igual
             </span>
           </button>
         );

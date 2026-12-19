@@ -8,8 +8,14 @@ export type FontCategory = 'sans' | 'condensed' | 'display' | 'rounded' | 'serif
 export interface FontDef {
   /** Nome CSS da família */
   family: string;
-  /** Pasta do pacote @fontsource */
+  /** Pasta do pacote @fontsource (fontes locais) */
   pkg: string;
+  /** local = servida pelo site; google = Google Fonts (a pedido); custom = criada a partir de um vídeo */
+  src?: 'local' | 'google' | 'custom';
+  /** URLs por variante ("400", "700i", …) para fontes google/custom */
+  urls?: Record<string, string>;
+  /** Fonte de reserva para letras que a fonte criada não tem */
+  fallback?: string;
   category: FontCategory;
   weights: number[];
   /** Pesos que têm versão itálica verdadeira */
@@ -66,17 +72,69 @@ export const FONT_CATALOG: FontDef[] = [
 ];
 
 export function fontFileUrl(def: FontDef, weight: number, italic = false): string {
+  if (def.urls) return def.urls[`${weight}${italic ? 'i' : ''}`] ?? def.urls[`${weight}`] ?? Object.values(def.urls)[0];
   return `/fonts/${def.pkg}-latin-${weight}-${italic ? 'italic' : 'normal'}.woff2`;
 }
 
+// ---------- Registo: fontes locais + Google Fonts + fontes criadas ----------
+const registry = new Map<string, FontDef>();
+for (const d of FONT_CATALOG) registry.set(d.family.toLowerCase(), { ...d, src: 'local' });
+const extraListeners = new Set<() => void>();
+
+/** Junta fontes ao registo (as locais têm sempre prioridade). */
+export function registerFonts(defs: FontDef[]) {
+  for (const d of defs) {
+    const k = d.family.toLowerCase();
+    const cur = registry.get(k);
+    if (cur && cur.src === 'local' && d.src !== 'custom') continue;
+    registry.set(k, d);
+  }
+  extraListeners.forEach((f) => f());
+}
+export function onFontsRegistered(f: () => void) {
+  extraListeners.add(f);
+  return () => extraListeners.delete(f);
+}
+
 export function findFont(family: string): FontDef | undefined {
-  const f = family.trim().toLowerCase();
-  return FONT_CATALOG.find((d) => d.family.toLowerCase() === f);
+  return registry.get(family.trim().toLowerCase());
+}
+
+/** Todas as famílias conhecidas (locais, Google e criadas). */
+export function allFonts(): FontDef[] {
+  return [...registry.values()];
+}
+
+const GCAT: Record<string, FontCategory> = { s: 'sans', r: 'serif', d: 'display', h: 'handwritten', m: 'mono' };
+let googleP: Promise<FontDef[]> | null = null;
+/** Carrega (uma vez) o catálogo completo do Google Fonts (~1900 famílias). */
+export function loadGoogleCatalog(): Promise<FontDef[]> {
+  if (!googleP) {
+    googleP = fetch('/gfonts.json')
+      .then((r) => r.json())
+      .then((j: { base: string; fonts: [string, string, Record<string, string>][] }) => {
+        const defs: FontDef[] = j.fonts.map(([family, c, urls]) => {
+          const keys = Object.keys(urls);
+          const weights = [...new Set(keys.filter((k) => !k.endsWith('i')).map(Number))].sort((a, b) => a - b);
+          const italics = [...new Set(keys.filter((k) => k.endsWith('i')).map((k) => Number(k.slice(0, -1))))].sort((a, b) => a - b);
+          const full: Record<string, string> = {};
+          for (const k of keys) full[k] = j.base + urls[k];
+          return { family, pkg: '', src: 'google' as const, category: GCAT[c] ?? 'display', weights: weights.length ? weights : italics, italics, urls: full };
+        });
+        registerFonts(defs);
+        return defs;
+      })
+      .catch((e) => {
+        googleP = null;
+        throw e;
+      });
+  }
+  return googleP;
 }
 
 /** Peso disponível mais próximo do pedido. */
 export function nearestWeight(def: FontDef, weight: number, italic = false): number {
-  const list = italic && def.italics.length ? def.italics : def.weights;
+  const list = italic && def.italics.length ? def.italics : def.weights.length ? def.weights : def.italics;
   return list.reduce((best, w) => (Math.abs(w - weight) < Math.abs(best - weight) ? w : best), list[0]);
 }
 
