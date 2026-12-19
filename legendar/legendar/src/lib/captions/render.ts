@@ -1,6 +1,5 @@
 import type { CaptionPage, CaptionStyle, PageWord } from '../types';
-import { fontString } from './fonts';
-import { lineWidth, pageAt, setLetterSpacing, type LayoutResult } from './layout';
+import { blockRect, pageAt, setLetterSpacing, type LayoutResult } from './layout';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -11,6 +10,9 @@ const easeOutBack = (x: number) => {
   const c3 = c1 + 1;
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 };
+
+/** Duração das animações de entrada (segundos). */
+export const ANIM = { page: 0.2, word: 0.24 };
 
 export function hexToRgba(hex: string, alpha = 1): string {
   let h = hex.replace('#', '').trim();
@@ -31,66 +33,38 @@ function roundRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: numb
   ctx.closePath();
 }
 
-// Métrica da altura das maiúsculas, por fonte, para centrar o texto opticamente.
-const capCache = new Map<string, number>();
-function capHeightRatio(ctx: Ctx, style: CaptionStyle): number {
-  const k = `${style.fontFamily}|${style.fontWeight}|${style.italic}`;
-  let r = capCache.get(k);
-  if (r === undefined) {
-    ctx.font = fontString(style.fontFamily, style.fontWeight, 100, style.italic);
-    const m = ctx.measureText('H');
-    r = (m.actualBoundingBoxAscent || 70) / 100;
-    if (r > 0.3) capCache.set(k, r); // só guarda quando a fonte já carregou
-  }
-  return r;
-}
+/** Mantido por compatibilidade: as métricas agora vêm do layout. */
+export function invalidateFontMetrics() {}
 
-export function invalidateFontMetrics() {
-  capCache.clear();
-}
+const supportsFilter = (() => {
+  try {
+    const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(1, 1).getContext('2d') : null;
+    return !!c && 'filter' in c;
+  } catch {
+    return false;
+  }
+})();
 
 export interface RenderOptions {
   /** Píxeis do canvas por píxel do vídeo (para sombras, que ignoram a transformação). */
   pixelScale: number;
+  /** Desenha uma moldura à volta do bloco (edição). */
+  outline?: boolean;
 }
 
 /**
- * Desenha as legendas do instante t. O contexto deve estar em unidades de píxeis do vídeo
- * (ou seja, já escalado por pixelScale).
+ * Desenha as legendas do instante t. O contexto deve estar em unidades de píxeis do vídeo.
  */
-export function drawCaptions(
-  ctx: Ctx,
-  layout: LayoutResult,
-  style: CaptionStyle,
-  t: number,
-  videoW: number,
-  videoH: number,
-  opts: RenderOptions,
-): void {
+export function drawCaptions(ctx: Ctx, layout: LayoutResult, style: CaptionStyle, t: number, videoW: number, videoH: number, opts: RenderOptions): void {
   const page = pageAt(layout.pages, t);
   if (!page) return;
   drawPage(ctx, page, layout, style, t, videoW, videoH, opts);
 }
 
-export function drawPage(
-  ctx: Ctx,
-  page: CaptionPage,
-  layout: LayoutResult,
-  style: CaptionStyle,
-  t: number,
-  videoW: number,
-  videoH: number,
-  opts: RenderOptions,
-) {
+export function drawPage(ctx: Ctx, page: CaptionPage, layout: LayoutResult, style: CaptionStyle, t: number, videoW: number, videoH: number, opts: RenderOptions) {
   const fs = layout.fontPx;
-  const lh = fs * style.lineHeight;
-  const nLines = page.lines.length;
-  const blockH = nLines * lh;
-  const margin = videoH * 0.04;
-  let centerY = style.positionY * videoH;
-  centerY = Math.min(Math.max(centerY, margin + blockH / 2), videoH - margin - blockH / 2);
-  const top = centerY - blockH / 2;
-  const cap = capHeightRatio(ctx, style) * fs;
+  const rect = blockRect(page, style, videoW, videoH);
+  const fit = page.blockWidth > rect.w * 1.001 ? rect.w / page.blockWidth : 1;
 
   // ---- Animação do bloco ----
   const since = t - page.start;
@@ -99,26 +73,26 @@ export function drawPage(
   let dy = 0;
   switch (style.pageAnimation) {
     case 'pop': {
-      const p = clamp01(since / 0.16);
-      scale = 0.72 + 0.28 * easeOutBack(p);
-      alpha = clamp01(since / 0.06);
+      const p = clamp01(since / ANIM.page);
+      scale = 0.6 + 0.4 * easeOutBack(p);
+      alpha = clamp01(since / 0.07);
       break;
     }
     case 'bounce': {
-      const p = clamp01(since / 0.24);
-      dy = (1 - easeOutBack(p)) * fs * 0.45;
-      scale = 0.88 + 0.12 * easeOutBack(p);
-      alpha = clamp01(since / 0.06);
+      const p = clamp01(since / (ANIM.page * 1.4));
+      dy = (1 - easeOutBack(p)) * fs * 0.8;
+      scale = 0.85 + 0.15 * easeOutBack(p);
+      alpha = clamp01(since / 0.07);
       break;
     }
     case 'slide': {
-      const p = easeOutCubic(clamp01(since / 0.2));
-      dy = (1 - p) * fs * 0.5;
+      const p = easeOutCubic(clamp01(since / ANIM.page));
+      dy = (1 - p) * fs * 0.9;
       alpha = p;
       break;
     }
     case 'fade':
-      alpha = easeOutCubic(clamp01(since / 0.15));
+      alpha = easeOutCubic(clamp01(since / ANIM.page));
       break;
     default:
       break;
@@ -127,54 +101,58 @@ export function drawPage(
 
   ctx.save();
   ctx.globalAlpha = alpha;
-  if (scale !== 1 || dy !== 0) {
-    ctx.translate(videoW / 2, centerY + dy);
-    ctx.scale(scale, scale);
-    ctx.translate(-videoW / 2, -centerY);
+  if (scale !== 1 || dy !== 0 || fit !== 1) {
+    ctx.translate(rect.cx, rect.cy + dy);
+    ctx.scale(scale * fit, scale * fit);
+    ctx.translate(-rect.cx, -rect.cy);
   }
-  ctx.font = fontString(style.fontFamily, style.fontWeight, fs, style.italic);
-  setLetterSpacing(ctx, style.letterSpacing * fs);
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   ctx.lineJoin = 'round';
   ctx.miterLimit = 2;
 
+  const top = rect.cy - page.blockHeight / 2;
+  const blockLeft = rect.cx - page.blockWidth / 2;
   const allWords = page.lines.flat();
   const activeIdx = activeWordIndex(allWords, t, page.end);
 
-  // Linhas: limita à largura máxima encolhendo se alguma palavra sozinha for maior.
-  const maxLinePx = style.maxWidth * videoW;
   let idx = 0;
-  for (let li = 0; li < nLines; li++) {
-    const line = page.lines[li];
-    const lw = lineWidth(line);
-    const fit = lw > maxLinePx * 1.02 ? maxLinePx / lw : 1;
-    const lineCenterY = top + lh * li + lh / 2;
-    const baseline = lineCenterY + cap / 2;
-    const x0 = videoW / 2 - (lw * fit) / 2;
+  page.lines.forEach((line, li) => {
+    const lw = page.lineWidths[li];
+    const ls = page.lineScales?.[li] ?? 1;
+    const baseline = top + page.baselines[li];
+    const x0 = style.textAlign === 'left' ? blockLeft : rect.cx - lw / 2;
 
+    // Cada linha é desenhada num referencial próprio (origem na linha de base), já escalado.
     ctx.save();
-    if (fit !== 1) {
-      ctx.translate(x0, lineCenterY);
-      ctx.scale(fit, fit);
-      ctx.translate(-x0, -lineCenterY);
-    }
-
+    ctx.translate(x0, baseline);
+    if (ls !== 1) ctx.scale(ls, ls);
     if (style.lineBackground) {
-      const padX = fs * 0.32;
-      const padY = fs * 0.16;
+      const natural = lw / ls;
+      const capTop = -Math.max(...line.map((p) => p.sizePx)) * 0.78;
+      const padX = fs * 0.34;
+      const padY = fs * 0.2;
       ctx.fillStyle = hexToRgba(style.lineBackgroundColor, style.lineBackgroundOpacity);
-      roundRect(ctx, x0 - padX, lineCenterY - lh / 2 - padY / 2 + fs * 0.04, lw + padX * 2, lh + padY, fs * 0.22);
+      roundRect(ctx, -padX, capTop - padY, natural + padX * 2, -capTop + fs * 0.24 + padY * 2, fs * 0.24);
       ctx.fill();
     }
-
     for (const pw of line) {
-      drawWord(ctx, pw, idx, activeIdx, style, t, x0, baseline, cap, fs, opts);
+      drawWord(ctx, pw, idx, activeIdx, style, t, 0, 0, fs, opts.pixelScale * scale * fit * ls);
       idx++;
     }
     ctx.restore();
-  }
+  });
   ctx.restore();
+
+  if (opts.outline) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56, 214, 255, 0.95)';
+    ctx.lineWidth = 2 / opts.pixelScale;
+    ctx.setLineDash([6 / opts.pixelScale, 4 / opts.pixelScale]);
+    const pad = fs * 0.25;
+    ctx.strokeRect(rect.x - pad, rect.y - pad, rect.w + pad * 2, rect.h + pad * 2);
+    ctx.restore();
+  }
 }
 
 /** A palavra ativa é a última que já começou; fica ativa até a seguinte começar. */
@@ -191,66 +169,86 @@ function activeWordIndex(words: PageWord[], t: number, pageEnd: number): number 
   return t < until ? a : -1;
 }
 
-function drawWord(
-  ctx: Ctx,
-  pw: PageWord,
-  i: number,
-  activeIdx: number,
-  style: CaptionStyle,
-  t: number,
-  lineX: number,
-  baseline: number,
-  cap: number,
-  fs: number,
-  opts: RenderOptions,
-) {
+function drawWord(ctx: Ctx, pw: PageWord, i: number, activeIdx: number, style: CaptionStyle, t: number, lineX: number, baseline: number, fs: number, pixelScale: number) {
   const w = pw.word;
-  const spoken = t >= w.start;
+  const since = t - w.start;
+  const spoken = since >= 0;
   const isActive = i === activeIdx;
+  const size = pw.sizePx;
 
   let wordScale = 1;
   let wordAlpha = 1;
-  if (style.wordAnimation === 'reveal' && !spoken) return;
-  if (style.wordAnimation === 'pop') {
-    if (!spoken) return;
-    const p = clamp01((t - w.start) / 0.14);
-    wordScale *= 0.55 + 0.45 * easeOutBack(p);
-    wordAlpha = clamp01((t - w.start) / 0.05);
+  let wordDy = 0;
+  let blur = 0;
+  switch (style.wordAnimation) {
+    case 'reveal':
+      if (!spoken) return;
+      break;
+    case 'fade': {
+      if (!spoken) return;
+      const p = easeOutCubic(clamp01(since / ANIM.word));
+      wordAlpha = p;
+      blur = (1 - p) * size * 0.06;
+      break;
+    }
+    case 'rise': {
+      if (!spoken) return;
+      const p = easeOutCubic(clamp01(since / ANIM.word));
+      wordAlpha = p;
+      wordDy = (1 - p) * size * 0.35;
+      break;
+    }
+    case 'pop': {
+      if (!spoken) return;
+      const p = clamp01(since / ANIM.word);
+      wordScale = 0.5 + 0.5 * easeOutBack(p);
+      wordAlpha = clamp01(since / 0.06);
+      break;
+    }
+    default:
+      break;
   }
+  if (wordAlpha <= 0.001) return;
   if (isActive && style.activeScale !== 1) {
-    const p = easeOutCubic(clamp01((t - w.start) / 0.1));
+    const p = easeOutCubic(clamp01(since / 0.1));
     wordScale *= 1 + (style.activeScale - 1) * p;
   }
 
-  let fill = style.textColor;
+  let fill = pw.emphasis ? style.emphasisColor : style.textColor;
   if (style.highlightMode === 'color' && isActive) fill = style.highlightColor;
   if (style.highlightMode === 'karaoke') fill = spoken ? style.highlightColor : style.upcomingColor;
   if (style.highlightMode === 'box' && isActive) fill = style.highlightTextColor;
 
   const x = lineX + pw.x;
+  const capH = size * 0.7;
   const cx = x + pw.width / 2;
-  const cy = baseline - cap / 2;
+  const cy = baseline - capH / 2;
 
   ctx.save();
+  ctx.font = pw.font;
+  setLetterSpacing(ctx, pw.letterSpacingPx);
   if (wordAlpha < 1) ctx.globalAlpha *= wordAlpha;
+  if (wordDy) ctx.translate(0, wordDy);
   if (wordScale !== 1) {
     ctx.translate(cx, cy);
     ctx.scale(wordScale, wordScale);
     ctx.translate(-cx, -cy);
   }
+  if (blur > 0.3 && supportsFilter) ctx.filter = `blur(${(blur * pixelScale).toFixed(2)}px)`;
 
-  if (style.highlightMode === 'box' && isActive) {
+  const boxed = style.highlightMode === 'box' && isActive;
+  if (boxed) {
     const padX = fs * 0.16;
     const padY = fs * 0.2;
     ctx.fillStyle = style.highlightColor;
-    roundRect(ctx, x - padX, cy - cap / 2 - padY, pw.width + padX * 2, cap + padY * 2, fs * 0.18);
+    roundRect(ctx, x - padX, baseline - capH - padY, pw.width + padX * 2, capH + padY * 2, fs * 0.18);
     ctx.fill();
   }
 
-  const hasShadow = style.shadowOpacity > 0.01;
+  const hasShadow = style.shadowOpacity > 0.01 && !boxed;
+  const s = pixelScale * wordScale;
   const applyShadow = () => {
     // A sombra é em píxeis do canvas: multiplica pela escala atual.
-    const s = opts.pixelScale * wordScale;
     ctx.shadowColor = hexToRgba(style.shadowColor, style.shadowOpacity);
     ctx.shadowBlur = style.shadowBlur * fs * s;
     ctx.shadowOffsetX = 0;
@@ -262,18 +260,16 @@ function drawWord(
     ctx.shadowOffsetY = 0;
   };
 
-  const boxed = style.highlightMode === 'box' && isActive;
   if (style.strokeWidth > 0.001 && !boxed) {
     if (hasShadow) applyShadow();
     ctx.strokeStyle = style.strokeColor;
     ctx.lineWidth = style.strokeWidth * fs * 2;
     ctx.strokeText(pw.display, x, baseline);
     clearShadow();
-  } else if (hasShadow && !boxed) {
+  } else if (hasShadow) {
     applyShadow();
   }
   ctx.fillStyle = fill;
   ctx.fillText(pw.display, x, baseline);
-  clearShadow();
   ctx.restore();
 }

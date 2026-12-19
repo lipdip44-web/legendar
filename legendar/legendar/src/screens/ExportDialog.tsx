@@ -105,7 +105,10 @@ export function ExportDialog({ file, project, style, onClose }: { file: Blob; pr
     >
       <div role="radiogroup" aria-label="Qualidade">
         <Option checked={settings.exportQuality === '1080'} onClick={() => setSettings({ exportQuality: '1080' })} title="1080p" aside={<span className="pill ok">Recomendado</span>}>
-          Ideal para Reels, TikTok e Shorts. Mais rápido.
+          Ideal para Reels, TikTok e Shorts.
+        </Option>
+        <Option checked={settings.exportQuality === '720'} onClick={() => setSettings({ exportQuality: '720' })} title="720p · rápido">
+          Para PCs mais fracos ou para enviar no WhatsApp. Cerca de 2× mais rápido.
         </Option>
         <Option checked={settings.exportQuality === 'original'} onClick={() => setSettings({ exportQuality: 'original' })} title="Resolução original">
           {project.meta.width}×{project.meta.height}

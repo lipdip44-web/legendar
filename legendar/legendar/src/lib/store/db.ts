@@ -3,7 +3,7 @@ import { normalizeStyle } from '../captions/presets';
 
 /** IndexedDB minimalista: projetos (metadados + palavras) e ficheiros de vídeo. */
 const DB_NAME = 'legendar';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbp: Promise<IDBDatabase> | null = null;
 function db(): Promise<IDBDatabase> {
@@ -15,6 +15,7 @@ function db(): Promise<IDBDatabase> {
         if (!d.objectStoreNames.contains('projects')) d.createObjectStore('projects', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('files')) d.createObjectStore('files');
         if (!d.objectStoreNames.contains('styles')) d.createObjectStore('styles', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('fonts')) d.createObjectStore('fonts', { keyPath: 'family' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -61,6 +62,25 @@ export const stylesDb = {
   },
   put: (st: CaptionStyle) => tx('styles', 'readwrite', (s) => s.put(st)).then(() => undefined),
   remove: (id: string) => tx('styles', 'readwrite', (s) => s.delete(id)).then(() => undefined),
+};
+
+export interface StoredFont {
+  family: string;
+  /** ficheiro OpenType gerado a partir do vídeo */
+  data: ArrayBuffer;
+  weight: number;
+  italic: boolean;
+  category: string;
+  createdAt: number;
+  /** fonte do Google usada para as letras que não apareceram no vídeo */
+  fallback?: string;
+  /** letras desenhadas a partir do vídeo */
+  chars?: string;
+}
+export const fontsDb = {
+  list: async () => (await tx<StoredFont[]>('fonts', 'readonly', (s) => s.getAll() as IDBRequest<StoredFont[]>)) ?? [],
+  put: (f: StoredFont) => tx('fonts', 'readwrite', (s) => s.put(f)).then(() => undefined),
+  remove: (family: string) => tx('fonts', 'readwrite', (s) => s.delete(family)).then(() => undefined),
 };
 
 /** Pede ao navegador para não apagar os dados quando houver pouco espaço. */

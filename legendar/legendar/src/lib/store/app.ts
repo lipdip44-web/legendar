@@ -11,7 +11,7 @@ export interface Settings {
   engine: Engine;
   language: string;
   localModel: LocalModel;
-  exportQuality: '1080' | 'original';
+  exportQuality: '720' | '1080' | 'original';
 }
 
 const SETTINGS_KEY = 'legendar.settings';

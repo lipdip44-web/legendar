@@ -52,10 +52,16 @@ function signature(mask: Uint8Array, w: number, h: number): Uint8Array {
  * Analisa uma sequência de frames (≈15 fps) para perceber como as legendas entram:
  * crescem (pop), sobem (slide/bounce), aparecem devagar (fade), ou palavra a palavra.
  */
-export function analyseMotion(frames: { t: number; img: Img }[], band: { y0: number; y1: number }, colors: RGB[], tol: number): MotionResult {
+export function analyseMotion(
+  frames: { t: number; img: Img }[],
+  band: { y0: number; y1: number },
+  colors: RGB[],
+  tol: number,
+  maskFn?: (img: Img, box: Box) => { mask: Uint8Array; w: number; h: number },
+): MotionResult {
   const stats: FrameStat[] = frames.map(({ t, img }) => {
     const box: Box = { x0: 0, y0: Math.max(0, Math.floor(band.y0 * img.h)), x1: img.w, y1: Math.min(img.h, Math.ceil(band.y1 * img.h)) };
-    const { mask, w, h } = colorMask(img, box, colors, tol);
+    const { mask, w, h } = maskFn ? maskFn(img, box) : colorMask(img, box, colors, tol);
     let count = 0;
     for (let i = 0; i < mask.length; i++) count += mask[i];
     return { t, count, box: count > 30 ? maskBounds(mask, w, h) : null, sig: signature(mask, w, h), mask };

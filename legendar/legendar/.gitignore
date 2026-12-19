@@ -1,0 +1,9 @@
+node_modules
+dist
+public/fonts
+.env
+.env.local
+.vercel
+*.log
+public/ocr
+public/ort

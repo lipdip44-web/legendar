@@ -3,6 +3,7 @@
 export const GROQ_BASE = (process.env.GROQ_BASE_URL || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
 export const STT_MODEL = process.env.GROQ_STT_MODEL || 'whisper-large-v3-turbo';
 export const VISION_MODEL = process.env.GROQ_VISION_MODEL || 'qwen/qwen3.8-27b';
+export const TEXT_MODEL = process.env.GROQ_TEXT_MODEL || 'openai/gpt-oss-120b';
 
 export function groqKey(): string | null {
   const k = process.env.GROQ_API_KEY;
@@ -39,4 +40,9 @@ export async function forwardGroqError(res: Response): Promise<Response> {
     return errorResponse('bad_key', 'A chave do Groq no servidor é inválida.', 502);
   }
   return errorResponse('upstream', detail || `O Groq respondeu com o erro ${res.status}.`, 502);
+}
+
+export function geminiKey(): string | null {
+  const k = process.env.GEMINI_API_KEY;
+  return k && k.trim() ? k.trim() : null;
 }

@@ -1,3 +1,4 @@
+import { LANGS } from '../lib/langs';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Project } from '../lib/types';
 import { useApp } from '../lib/store/app';
@@ -6,23 +7,16 @@ import { isVertical, probeVideo, type ProbeResult } from '../lib/media/probe';
 import { transcribe, TranscribeError, cloudHealth, type Engine, type TranscribeProgress } from '../lib/transcribe';
 import { Modal, Steps } from '../components/ui';
 
-const LANGS = [
-  { value: 'pt', label: 'Português' },
-  { value: 'en', label: 'English' },
-  { value: 'es', label: 'Español' },
-  { value: 'fr', label: 'Français' },
-  { value: 'it', label: 'Italiano' },
-  { value: 'de', label: 'Deutsch' },
-];
 
 type Phase = { kind: 'checking' } | { kind: 'confirm'; probe: ProbeResult } | { kind: 'running'; engine: Engine } | { kind: 'error'; message: string; code: string };
 
 /** Fluxo: verificar vídeo → confirmar idioma → transcrever → abrir editor. */
-export function NewProjectFlow({ file, onClose }: { file: File; onClose: () => void }) {
+export function NewProjectFlow({ file, onClose, skipConfirm = false }: { file: File; onClose: () => void; skipConfirm?: boolean }) {
   const { settings, setSettings, defaultStyleId, go, refresh } = useApp();
   const [phase, setPhase] = useState<Phase>({ kind: 'checking' });
   const [progress, setProgress] = useState<TranscribeProgress>({ stage: 'audio' });
   const [cloud, setCloud] = useState<boolean | null>(null);
+  const autoRun = useRef(false);
   const probeRef = useRef<ProbeResult | null>(null);
   const cancelled = useRef(false);
 
@@ -33,6 +27,10 @@ export function NewProjectFlow({ file, onClose }: { file: File; onClose: () => v
       .then((probe) => {
         probeRef.current = probe;
         if (!probe.hasAudio) setPhase({ kind: 'error', message: 'Este vídeo não tem som, por isso não há nada para legendar.', code: 'no_audio' });
+        else if (skipConfirm) {
+          autoRun.current = true;
+          setPhase({ kind: 'confirm', probe });
+        }
         else setPhase({ kind: 'confirm', probe });
       })
       .catch((e: Error) => setPhase({ kind: 'error', message: e.message, code: 'probe' }));
@@ -80,6 +78,13 @@ export function NewProjectFlow({ file, onClose }: { file: File; onClose: () => v
     [file, settings.language, settings.localModel, defaultStyleId, go, refresh],
   );
 
+  // A língua já foi escolhida no início: avança logo para a transcrição.
+  useEffect(() => {
+    if (phase.kind !== 'confirm' || !autoRun.current || cloud === null) return;
+    autoRun.current = false;
+    void run(settings.engine === 'cloud' && cloud === false ? 'local' : settings.engine);
+  }, [phase, cloud, run, settings.engine]);
+
   const close = () => {
     cancelled.current = true;
     onClose();
@@ -122,6 +127,9 @@ export function NewProjectFlow({ file, onClose }: { file: File; onClose: () => v
     );
   }
 
+  if (phase.kind === 'confirm' && autoRun.current) {
+    return <Modal title="A preparar o vídeo…" description={<span className="spinner" />} onClose={close} />;
+  }
   if (phase.kind === 'confirm') {
     const { probe } = phase;
     const engine: Engine = settings.engine === 'cloud' && cloud === false ? 'local' : settings.engine;
@@ -173,10 +181,12 @@ export function NewProjectFlow({ file, onClose }: { file: File; onClose: () => v
         { key: 'audio', label: 'A extrair o áudio' },
         { key: 'model', label: 'A preparar o modelo' },
         { key: 'transcribing', label: 'A transcrever (no teu computador)' },
+        { key: 'emphasis', label: 'A escolher as palavras-chave' },
       ]
     : [
         { key: 'audio', label: 'A extrair o áudio' },
         { key: 'upload', label: 'A transcrever palavra a palavra' },
+        { key: 'emphasis', label: 'A escolher as palavras-chave' },
       ];
   const detail = progress.detail ?? (progress.progress !== undefined && progress.stage !== 'upload' ? `${Math.round(progress.progress * 100)}%` : undefined);
   const idx = steps.findIndex((s) => s.key === progress.stage);

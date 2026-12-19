@@ -2,13 +2,14 @@ export { cloudHealth } from '../health';
 import type { Word } from '../types';
 import { extractAudioChunks, extractPcm16k } from '../media/audio';
 import { wordId } from '../captions/text';
+import { aiEmphasis } from '../captions/emphasis';
 import { mergeChunks, restorePunctuation, sanitize, type RawWord } from './align';
 import type { LocalModel, OutMsg } from '../../workers/whisper.worker';
 
 export type Engine = 'cloud' | 'local';
 
 export interface TranscribeProgress {
-  stage: 'audio' | 'upload' | 'model' | 'transcribing';
+  stage: 'audio' | 'upload' | 'model' | 'transcribing' | 'emphasis';
   /** 0..1 quando conhecido */
   progress?: number;
   detail?: string;
@@ -26,13 +27,20 @@ export class TranscribeError extends Error {
 export async function transcribe(
   file: Blob,
   duration: number,
-  opts: { engine: Engine; language: string; localModel: LocalModel; vocabulary?: string },
+  opts: { engine: Engine; language: string; localModel: LocalModel; vocabulary?: string; emphasis?: boolean },
   onProgress: (p: TranscribeProgress) => void,
 ): Promise<Word[]> {
   const raw = opts.engine === 'cloud' ? await transcribeCloud(file, duration, opts, onProgress) : await transcribeLocal(file, opts, onProgress);
-  const words = sanitize(raw);
-  if (!words.length) throw new TranscribeError('Não foi detetada fala neste vídeo.', 'empty');
-  return words.map((w) => ({ id: wordId(), text: w.text, start: w.start, end: w.end }));
+  const clean = sanitize(raw);
+  if (!clean.length) throw new TranscribeError('Não foi detetada fala neste vídeo.', 'empty');
+  const words: Word[] = clean.map((w) => ({ id: wordId(), text: w.text, start: w.start, end: w.end }));
+  // Palavras-chave escolhidas pela IA gratuita (se disponível); senão ficam automáticas (heurística).
+  if (opts.emphasis !== false) {
+    onProgress({ stage: 'emphasis' });
+    const ids = await aiEmphasis(words, opts.language, 3);
+    if (ids) for (const w of words) w.emphasis = ids.has(w.id);
+  }
+  return words;
 }
 
 async function transcribeCloud(

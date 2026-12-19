@@ -6,11 +6,16 @@ export interface Word {
   end: number;
   /** Força o início de um novo bloco de legenda nesta palavra. */
   breakBefore?: boolean;
+  /** Palavra-chave (fonte de destaque). undefined = decidido automaticamente. */
+  emphasis?: boolean;
 }
 
 export type HighlightMode = 'none' | 'color' | 'box' | 'karaoke';
 export type PageAnimation = 'none' | 'pop' | 'fade' | 'slide' | 'bounce';
-export type WordAnimation = 'none' | 'pop' | 'reveal';
+export type WordAnimation = 'none' | 'reveal' | 'fade' | 'rise' | 'pop';
+export type TextAlign = 'center' | 'left';
+export type LineFit = 'wrap' | 'shrink';
+export type EmphasisMode = 'none' | 'auto';
 
 export interface CaptionStyle {
   id: string;
@@ -52,12 +57,31 @@ export interface CaptionStyle {
   lineBackgroundColor: string;
   lineBackgroundOpacity: number;
 
+  /** Palavras-chave numa segunda fonte (ex.: serifada itálica maior) */
+  emphasisMode: EmphasisMode;
+  emphasisFontFamily: string;
+  emphasisFontWeight: number;
+  emphasisItalic: boolean;
+  /** Tamanho da palavra-chave em relação ao texto normal */
+  emphasisScale: number;
+  emphasisColor: string;
+  emphasisLetterSpacing: number; // em em
+  /** Uma palavra-chave a cada N palavras (aproximado) */
+  emphasisEvery: number;
+
+  textAlign: TextAlign;
+  /** wrap = parte as linhas pela largura; shrink = linhas por frases curtas, reduzidas para caber */
+  lineFit: LineFit;
+  /** Máximo de palavras por linha (modo shrink) */
+  wordsPerLine: number;
   maxWords: number;
   maxLines: number;
   /** Largura máxima da linha como fração da largura do vídeo */
   maxWidth: number;
   /** Centro vertical do bloco, 0 (topo) .. 1 (fundo) */
   positionY: number;
+  /** Centro horizontal do bloco, 0 (esquerda) .. 1 (direita) */
+  positionX: number;
 
   pageAnimation: PageAnimation;
   wordAnimation: WordAnimation;
@@ -68,15 +92,27 @@ export interface CaptionPage {
   start: number;
   end: number;
   lines: PageWord[][];
+  /** Geometria (px do vídeo), relativa ao topo do bloco */
+  lineWidths: number[];
+  /** Escala de cada linha (modo shrink: linhas longas ficam mais pequenas) */
+  lineScales: number[];
+  baselines: number[];
+  blockWidth: number;
+  blockHeight: number;
 }
 
 export interface PageWord {
   word: Word;
   /** Texto final a desenhar (maiúsculas, sem pontuação, ...) */
   display: string;
-  /** Posição x relativa ao centro da linha e largura, em px na altura de referência */
+  /** Posição x relativa ao início da linha e largura, em px do vídeo */
   x: number;
   width: number;
+  emphasis: boolean;
+  /** Fonte CSS completa usada nesta palavra */
+  font: string;
+  sizePx: number;
+  letterSpacingPx: number;
 }
 
 export interface VideoMeta {
