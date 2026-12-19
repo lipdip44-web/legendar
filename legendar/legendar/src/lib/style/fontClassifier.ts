@@ -7,7 +7,7 @@ import { loadGoogleCatalog, findFont } from '../captions/fontCatalog';
 
 const REPO_URL = 'https://huggingface.co/storia/font-classify-onnx/resolve/main';
 // Nos testes (desenvolvimento) pode apontar para um modelo local.
-const repo = () => (import.meta.env.DEV && (globalThis as { __fontModelRepo?: string }).__fontModelRepo) || REPO_URL;
+const repo = () => (globalThis as { __fontModelRepo?: string }).__fontModelRepo || REPO_URL;
 const CACHE = 'legendar-models-v1';
 const SIZE_DEFAULT = 320;
 
@@ -80,7 +80,8 @@ export function loadFontClassifier(onProgress?: (p: number) => void): Promise<Mo
   if (!modelP) {
     modelP = (async () => {
       const ort = await import('onnxruntime-web/wasm');
-      ort.env.wasm.numThreads = Math.min(4, navigator.hardwareConcurrency || 2);
+      // Um só fio de execução: com vários, alguns navegadores ficam parados ao arrancar o motor.
+      ort.env.wasm.numThreads = 1;
       const [cfgBuf, modelBuf] = await Promise.all([cachedFetch(`${repo()}/model_config.yaml`), cachedFetch(`${repo()}/model.onnx`, onProgress)]);
       const { classes, size } = parseConfig(new TextDecoder().decode(cfgBuf));
       if (!classes.length) throw new Error('Configuração do reconhecedor inválida');
@@ -138,8 +139,12 @@ export async function classToFont(name: string): Promise<{ family: string; weigh
  * Classifica imagens de texto (escuro sobre claro, de preferência só a legenda) e devolve
  * as fontes mais prováveis (média das probabilidades entre imagens).
  */
-export async function classifyFont(images: (HTMLCanvasElement | OffscreenCanvas)[], topK = 40, onProgress?: (p: number) => void): Promise<ClassifiedFont[]> {
-  const model = await loadFontClassifier(onProgress);
+export async function classifyFont(images: (HTMLCanvasElement | OffscreenCanvas)[], topK = 40, onProgress?: (p: number) => void, onStage?: (msg: string) => void): Promise<ClassifiedFont[]> {
+  const model = await loadFontClassifier((p) => {
+    onProgress?.(p);
+    if (p >= 1) onStage?.('A preparar o reconhecedor de fontes…');
+  });
+  onStage?.('A reconhecer a fonte com a rede neuronal…');
   const { ort, session, classes, size } = model;
   const acc = new Float32Array(classes.length);
   let n = 0;
@@ -148,6 +153,7 @@ export async function classifyFont(images: (HTMLCanvasElement | OffscreenCanvas)
     const feeds: Record<string, import('onnxruntime-web').Tensor> = {};
     feeds[session.inputNames[0] ?? 'input'] = new ort.Tensor('float32', input, [1, 3, size, size]);
     const out = await session.run(feeds);
+    await new Promise((r) => setTimeout(r, 0)); // deixa a página respirar entre imagens
     const logits = out[session.outputNames[0]].data as Float32Array;
     let mx = -Infinity;
     for (let i = 0; i < logits.length; i++) mx = Math.max(mx, logits[i]);

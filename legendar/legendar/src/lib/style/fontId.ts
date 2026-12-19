@@ -121,9 +121,35 @@ export async function identifyFont(targets: MatchTarget[], opts: IdentifyOpts): 
   if (google.length) {
     try {
       say('A reconhecer a fonte com a rede neuronal…');
-      classifier = await classifyFont(classifierImages(targets), 30, (p) => say(`A descarregar o reconhecedor de fontes (só da primeira vez)… ${Math.round(p * 100)}%`, p));
+      // Limite de tempo: se o reconhecedor demorar demasiado (rede lenta, PC fraco), segue sem ele.
+      let downloading = false;
+      const run = classifyFont(
+        classifierImages(targets),
+        30,
+        (p) => {
+          downloading = p < 1;
+          say(`A descarregar o reconhecedor de fontes (só da primeira vez)… ${Math.round(p * 100)}%`, p);
+        },
+        (m) => say(m),
+      );
+      let done = false;
+      const limit = async (): Promise<ClassifiedFont[]> => {
+        // Enquanto descarrega não conta; depois tem 30 s para arrancar e responder.
+        for (;;) {
+          await new Promise((r) => setTimeout(r, 30000));
+          if (done) return [];
+          if (!downloading) throw new Error('O reconhecedor de fontes demorou demasiado');
+        }
+      };
+      try {
+        classifier = await Promise.race([run, limit()]);
+      } finally {
+        done = true;
+        run.catch(() => undefined);
+      }
     } catch (e) {
       console.warn('Reconhecedor de fontes indisponível', e);
+      say('O reconhecedor de fontes não respondeu a tempo; continuo com a comparação letra a letra.');
     }
   }
 
@@ -169,7 +195,10 @@ export async function identifyFont(targets: MatchTarget[], opts: IdentifyOpts): 
     }
     if (!cats.size) cats.add('sans');
     if (cats.has('mono')) cats.add('display');
-    const pool2 = google.filter((d) => cats.has(d.category) && !fams.has(d.family));
+    // As famílias mais parecidas com as melhores até agora primeiro; no máximo 300 (rapidez).
+    const pool2 = google.filter((d) => cats.has(d.category) && !fams.has(d.family))
+      .sort((a, b) => b.weights.length + b.italics.length - (a.weights.length + a.italics.length))
+      .slice(0, 300);
     say(`Não encontrei uma igual: a procurar em mais ${pool2.length} fontes do Google…`);
     const r2 = await matchFont(targets, {
       italic: opts.italic,
@@ -178,6 +207,7 @@ export async function identifyFont(targets: MatchTarget[], opts: IdentifyOpts): 
       weightHint: opts.weightHint,
       pool: pool2,
       shortlist: 72,
+      maxWeights: 2,
       onProgress: (d, t) => say(`Pesquisa profunda: ${d}/${t} fontes carregadas`, d / t),
     });
     tested += pool2.length;
