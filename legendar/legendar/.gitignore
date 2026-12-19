@@ -5,3 +5,4 @@ public/fonts
 .env.local
 .vercel
 *.log
+public/ocr

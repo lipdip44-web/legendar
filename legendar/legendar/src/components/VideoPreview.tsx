@@ -136,11 +136,18 @@ export const VideoPreview = forwardRef<PlayerHandle, Props>(function VideoPrevie
     const v = video.current;
     if (!v) return;
     let alive = true;
-    const tick = () => {
+    let lastUi = 0;
+    // O canvas é pintado a cada frame; o resto da interface (tempo, timeline, transcrição)
+    // só é atualizado ~10×/s durante a reprodução — muito mais leve em PCs fracos.
+    const tick = (force = false) => {
       if (!alive) return;
       paint();
-      setTime(v.currentTime);
-      onTime?.(v.currentTime);
+      const now = performance.now();
+      if (force || v.paused || now - lastUi > 90) {
+        lastUi = now;
+        setTime(v.currentTime);
+        onTime?.(v.currentTime);
+      }
     };
     const loop = () => {
       tick();
@@ -161,9 +168,10 @@ export const VideoPreview = forwardRef<PlayerHandle, Props>(function VideoPrevie
     const onSeek = () => {
       if (v.paused) tick();
     };
+    const onSeeked = () => tick(true);
     v.addEventListener('play', onPlay);
     v.addEventListener('pause', onPause);
-    v.addEventListener('seeked', onSeek);
+    v.addEventListener('seeked', onSeeked);
     v.addEventListener('timeupdate', onSeek);
     v.addEventListener('loadeddata', onSeek);
     return () => {
@@ -171,7 +179,7 @@ export const VideoPreview = forwardRef<PlayerHandle, Props>(function VideoPrevie
       cancelAnimationFrame(raf.current);
       v.removeEventListener('play', onPlay);
       v.removeEventListener('pause', onPause);
-      v.removeEventListener('seeked', onSeek);
+      v.removeEventListener('seeked', onSeeked);
       v.removeEventListener('timeupdate', onSeek);
       v.removeEventListener('loadeddata', onSeek);
     };

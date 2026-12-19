@@ -14,6 +14,7 @@ export type HighlightMode = 'none' | 'color' | 'box' | 'karaoke';
 export type PageAnimation = 'none' | 'pop' | 'fade' | 'slide' | 'bounce';
 export type WordAnimation = 'none' | 'reveal' | 'fade' | 'rise' | 'pop';
 export type TextAlign = 'center' | 'left';
+export type LineFit = 'wrap' | 'shrink';
 export type EmphasisMode = 'none' | 'auto';
 
 export interface CaptionStyle {
@@ -69,6 +70,10 @@ export interface CaptionStyle {
   emphasisEvery: number;
 
   textAlign: TextAlign;
+  /** wrap = parte as linhas pela largura; shrink = linhas por frases curtas, reduzidas para caber */
+  lineFit: LineFit;
+  /** Máximo de palavras por linha (modo shrink) */
+  wordsPerLine: number;
   maxWords: number;
   maxLines: number;
   /** Largura máxima da linha como fração da largura do vídeo */
@@ -89,6 +94,8 @@ export interface CaptionPage {
   lines: PageWord[][];
   /** Geometria (px do vídeo), relativa ao topo do bloco */
   lineWidths: number[];
+  /** Escala de cada linha (modo shrink: linhas longas ficam mais pequenas) */
+  lineScales: number[];
   baselines: number[];
   blockWidth: number;
   blockHeight: number;

@@ -54,6 +54,6 @@ export async function ensureAllFonts(): Promise<void> {
 export function fontString(family: string, weight: number, sizePx: number, italic = false): string {
   const def = findFont(family);
   const w = def ? nearestWeight(def, weight, italic) : weight;
-  const generic = def?.category === 'serif' ? 'serif' : 'sans-serif';
+  const generic = def?.category === 'serif' ? 'serif' : def?.category === 'mono' ? 'monospace' : 'sans-serif';
   return `${italic ? 'italic ' : ''}${w} ${sizePx.toFixed(2)}px "${def?.family ?? family}", ${generic}`;
 }

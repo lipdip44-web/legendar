@@ -57,7 +57,27 @@ export async function matchFont(
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
   const results: FontCandidate[] = [];
 
-  for (const { def, weight, italic } of allVariants()) {
+  // Pré-filtro rápido (sem desenhar): proporção largura/altura do texto em cada variante.
+  // Só as mais prováveis passam para a comparação píxel a píxel — muito mais rápido em PCs fracos.
+  const quick = allVariants().map((v) => {
+    let err = 0;
+    for (const t of prepared) {
+      ctx.font = fontString(v.def.family, v.weight, 100, v.italic);
+      setLs(ctx, 0);
+      const m = ctx.measureText(t.text);
+      const inkH = Math.max(1, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent);
+      const ar0 = (m.actualBoundingBoxRight + m.actualBoundingBoxLeft) / inkH;
+      // Considera também o espaçamento apertado (reduz a largura).
+      const ar1 = (ar0 * inkH - 3.5 * Math.max(0, t.text.length - 1)) / inkH;
+      err += Math.min(Math.abs(Math.log(ar0 / t.ar)), Math.abs(Math.log(Math.max(0.1, ar1) / t.ar)));
+    }
+    const guessed = opts.guesses.some((g) => g.toLowerCase() === v.def.family.toLowerCase());
+    return { v, err: err / prepared.length - (guessed ? 0.08 : 0) - (opts.category && v.def.category === opts.category ? 0.03 : 0) };
+  });
+  quick.sort((a, b) => a.err - b.err);
+  const shortlist = quick.slice(0, 36).map((q) => q.v);
+
+  for (const { def, weight, italic } of shortlist) {
     // Testa também espaçamento apertado (muito usado em legendas modernas).
     let best = { score: -1, ink: 0, ls: 0, inks: [] as number[] };
     for (const ls of SPACINGS) {

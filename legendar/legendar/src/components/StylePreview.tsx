@@ -8,7 +8,9 @@ const SAMPLE = ['Legendas', 'que', 'prendem', 'a', 'atenção.'];
 const STEP = 0.32;
 
 export function sampleWords(texts: string[] = SAMPLE): Word[] {
-  return texts.map((text, i) => ({ id: `s${i}`, text, start: 0.15 + i * STEP, end: 0.15 + i * STEP + STEP * 0.9 }));
+  // Palavra-chave fixa na amostra ("atenção"), para os cartões ficarem legíveis e iguais entre si.
+  const key = texts === SAMPLE ? texts.length - 1 : -1;
+  return texts.map((text, i) => ({ id: `s${i}`, text, start: 0.15 + i * STEP, end: 0.15 + i * STEP + STEP * 0.9, ...(key >= 0 ? { emphasis: i === key } : {}) }));
 }
 
 const bgCache = new Map<string, Promise<HTMLImageElement>>();

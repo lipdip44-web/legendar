@@ -24,14 +24,17 @@ function useFilmstrip(file: Blob, duration: number, aspect: number) {
     let alive = true;
     const urls: string[] = [];
     (async () => {
+      // Espera o navegador ficar livre (a página e o vídeo primeiro, as miniaturas depois).
+      await new Promise<void>((r) => ('requestIdleCallback' in window ? requestIdleCallback(() => r(), { timeout: 1500 }) : setTimeout(r, 400)));
+      if (!alive) return;
       const input = openInput(file);
       try {
         const track = await input.getPrimaryVideoTrack();
         if (!track) return;
         const first = await track.getFirstTimestamp();
-        const count = Math.min(60, Math.max(8, Math.ceil(duration / 1.5)));
+        const count = Math.min(32, Math.max(8, Math.ceil(duration / 2.5)));
         const times = Array.from({ length: count }, (_, i) => first + (duration * i) / count);
-        const w = Math.round(THUMB_H * aspect * 2);
+        const w = Math.round(THUMB_H * aspect * Math.min(2, window.devicePixelRatio || 1));
         const sink = new CanvasSink(track, { width: w, poolSize: 0 });
         const out: { t: number; url: string }[] = [];
         let i = 0;

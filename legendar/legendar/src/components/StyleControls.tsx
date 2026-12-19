@@ -285,6 +285,22 @@ export function StyleControls({ style, onChange, onAiEmphasis, aiBusy }: { style
             <Field label="Linhas">
               <Segmented label="Linhas" value={style.maxLines} options={[1, 2, 3].map((n) => ({ value: n, label: String(n) }))} onChange={(v) => onChange({ maxLines: v })} />
             </Field>
+            <Field label="Linhas longas">
+              <Segmented
+                label="Linhas longas"
+                value={style.lineFit}
+                options={[
+                  { value: 'shrink', label: 'Encolher' },
+                  { value: 'wrap', label: 'Quebrar' },
+                ]}
+                onChange={(v) => onChange({ lineFit: v })}
+              />
+            </Field>
+            {style.lineFit === 'shrink' && (
+              <Field label="Por linha">
+                <Slider label="Palavras por linha" value={style.wordsPerLine} min={1} max={8} step={1} onChange={(v) => onChange({ wordsPerLine: v })} />
+              </Field>
+            )}
             <Field label="Largura">
               <Slider label="Largura máxima" value={style.maxWidth} min={0.35} max={0.95} step={0.01} format={pct} onChange={(v) => onChange({ maxWidth: v })} />
             </Field>

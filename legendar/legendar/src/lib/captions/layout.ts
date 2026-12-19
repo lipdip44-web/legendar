@@ -108,13 +108,20 @@ export function layoutCaptions(words: Word[], style: CaptionStyle, videoW: numbe
   const maxLinePx = style.maxWidth * videoW;
   const items = buildItems(words, style, videoH, m);
 
+  const shrink = style.lineFit === 'shrink';
   const wrap = (group: Item[]): Item[][] => {
     const lines: Item[][] = [];
     let line: Item[] = [];
     let lineW = 0;
     for (const it of group) {
       const add = line.length ? spacePx + it.width : it.width;
-      if (line.length && lineW + add > maxLinePx) {
+      const prev = line[line.length - 1];
+      // shrink: linhas = frases curtas (quebra por nº de palavras ou numa vírgula);
+      // uma linha muito comprida também quebra, para não ficar minúscula.
+      const breakHere = shrink
+        ? !!prev && (line.length >= style.wordsPerLine || (endsClause(prev.word.text) && line.length >= 2) || lineW + add > maxLinePx * 1.7)
+        : !!prev && lineW + add > maxLinePx;
+      if (breakHere) {
         lines.push(line);
         line = [];
         lineW = 0;
@@ -130,7 +137,7 @@ export function layoutCaptions(words: Word[], style: CaptionStyle, videoW: numbe
   let group: Item[] = [];
   const flush = () => {
     if (!group.length) return;
-    pages.push(buildPage(wrap(group), style, fs, spacePx, m));
+    pages.push(buildPage(wrap(group), style, fs, spacePx, m, maxLinePx));
     group = [];
   };
 
@@ -141,7 +148,7 @@ export function layoutCaptions(words: Word[], style: CaptionStyle, videoW: numbe
       const tooMany = group.length >= style.maxWords;
       const sentence = endsSentence(prev.word.text);
       // Numa vírgula só quebra se o bloco já tiver pelo menos metade das palavras.
-      const clause = endsClause(prev.word.text) && group.length >= Math.ceil(style.maxWords / 2) && style.maxWords > 2;
+      const clause = !shrink && endsClause(prev.word.text) && group.length >= Math.ceil(style.maxWords / 2) && style.maxWords > 2;
       const overflow = !tooMany && wrap([...group, it]).length > style.maxLines;
       if (it.word.breakBefore || tooMany || gap > GAP_BREAK || sentence || clause || overflow) flush();
     }
@@ -165,9 +172,10 @@ export function layoutCaptions(words: Word[], style: CaptionStyle, videoW: numbe
 }
 
 /** Calcula posições das palavras e as linhas de base (tipografia com tamanhos mistos). */
-function buildPage(lines: Item[][], style: CaptionStyle, fs: number, spacePx: number, m: Measurer): CaptionPage {
+function buildPage(lines: Item[][], style: CaptionStyle, fs: number, spacePx: number, m: Measurer, maxLinePx: number): CaptionPage {
   const pageLines: PageWord[][] = [];
   const lineWidths: number[] = [];
+  const lineScales: number[] = [];
   const baselines: number[] = [];
   const baseCap = m.cap(fontString(style.fontFamily, style.fontWeight, fs, style.italic), fs);
   const advance = fs * style.lineHeight;
@@ -188,24 +196,28 @@ function buildPage(lines: Item[][], style: CaptionStyle, fs: number, spacePx: nu
       x += it.width + spacePx;
       return pw;
     });
-    const cap = Math.max(...line.map((it) => it.cap));
+    const natural = x - spacePx;
+    const scale = style.lineFit === 'shrink' && natural > maxLinePx ? maxLinePx / natural : 1;
+    const cap = Math.max(...line.map((it) => it.cap)) * scale;
     if (li === 0) baseline = cap;
     else {
       // Entrelinha normal; uma palavra-chave alta só empurra a linha em parte
       // (as maiúsculas grandes podem ocupar o espaço dos descendentes de cima).
       const extra = Math.max(0, cap - baseCap * 1.15) * 0.45;
-      baseline += advance + extra;
+      baseline += advance * Math.max(scale, lineScales[li - 1] ?? 1) + extra;
     }
     baselines.push(baseline);
-    lineWidths.push(x - spacePx);
+    lineWidths.push(natural * scale);
+    lineScales.push(scale);
     pageLines.push(row);
   });
-  const blockHeight = baseline + fs * 0.24;
+  const blockHeight = baseline + fs * 0.24 * (lineScales[lineScales.length - 1] ?? 1);
   return {
     start: lines[0][0].word.start,
     end: lines[lines.length - 1][lines[lines.length - 1].length - 1].word.end,
     lines: pageLines,
     lineWidths,
+    lineScales,
     baselines,
     blockWidth: Math.max(...lineWidths),
     blockHeight,
@@ -285,6 +297,7 @@ export function layoutFixedLines(lines: string[], style: CaptionStyle, _videoW: 
     fs,
     spacePx,
     m,
+    style.maxWidth * _videoW,
   );
   page.end = t + 1;
   return { layout: { pages: [page], fontPx: fs, spacePx }, words };

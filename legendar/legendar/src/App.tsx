@@ -3,7 +3,6 @@ import { useApp } from './lib/store/app';
 import { requestPersistence } from './lib/store/db';
 import { Home } from './screens/Home';
 import { SettingsDialog } from './screens/SettingsDialog';
-import { IconSettings, Logo } from './components/icons';
 
 const Editor = lazy(() => import('./screens/Editor').then((m) => ({ default: m.Editor })));
 const StyleLab = lazy(() => import('./screens/StyleLab').then((m) => ({ default: m.StyleLab })));
@@ -23,7 +22,7 @@ function unsupportedReason(): string | null {
 }
 
 export default function App() {
-  const { screen, go, refresh, toast } = useApp();
+  const { screen, refresh, toast } = useApp();
   const [settings, setSettings] = useState(false);
   const blocked = unsupportedReason();
 
@@ -34,22 +33,6 @@ export default function App() {
 
   return (
     <div className="app">
-      {screen.name === 'home' && (
-        <header className="topbar">
-          <div className="left">
-            <button className="brand" onClick={() => go({ name: 'home' })} aria-label="Legendar, início">
-              <Logo />
-              Legendar
-            </button>
-          </div>
-          <span />
-          <div className="right">
-            <button className="btn btn-ghost icon-btn" onClick={() => setSettings(true)} aria-label="Definições">
-              <IconSettings size={17} />
-            </button>
-          </div>
-        </header>
-      )}
 
       {blocked ? (
         <main style={{ maxWidth: 520, margin: '40px auto', padding: 20 }}>

@@ -5,7 +5,7 @@ import { layoutCaptions } from '../captions/layout';
 import { drawCaptions } from '../captions/render';
 import { MediaError, openInput } from './probe';
 
-export type ExportQuality = '1080' | 'original';
+export type ExportQuality = '720' | '1080' | 'original';
 
 export interface ExportJob {
   promise: Promise<Blob>;
@@ -32,7 +32,8 @@ export function exportVideo(
   const promise = (async () => {
     await ensureStyleFonts(style);
 
-    const scale = quality === '1080' ? Math.min(1, 1080 / Math.min(source.width, source.height)) : 1;
+    const target = quality === '720' ? 720 : quality === '1080' ? 1080 : Infinity;
+    const scale = Math.min(1, target / Math.min(source.width, source.height));
     const outW = even(source.width * scale);
     const outH = even(source.height * scale);
 
@@ -60,7 +61,7 @@ export function exportVideo(
           forceTranscode: true,
           codec: 'avc',
           allowTransformationMetadata: false,
-          quality: new Quality('very-high'),
+          quality: new Quality(quality === '720' ? 'high' : 'very-high'),
           processedWidth: outW,
           processedHeight: outH,
           process: (sample) => {

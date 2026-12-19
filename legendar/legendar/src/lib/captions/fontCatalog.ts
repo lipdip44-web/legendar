@@ -3,7 +3,7 @@
  * Os ficheiros .woff2 (latin) são copiados para /public/fonts por scripts/copy-fonts.mjs,
  * por isso o site não depende do Google Fonts e funciona com isolamento de origem (COEP).
  */
-export type FontCategory = 'sans' | 'condensed' | 'display' | 'rounded' | 'serif' | 'handwritten';
+export type FontCategory = 'sans' | 'condensed' | 'display' | 'rounded' | 'serif' | 'handwritten' | 'mono';
 
 export interface FontDef {
   /** Nome CSS da família */
@@ -47,6 +47,21 @@ export const FONT_CATALOG: FontDef[] = [
   { family: 'DM Serif Display', pkg: 'dm-serif-display', category: 'serif', weights: [400], italics: [400] },
   { family: 'Cormorant Garamond', pkg: 'cormorant-garamond', category: 'serif', weights: [500, 600, 700], italics: [500, 600, 700] },
   { family: 'Libre Baskerville', pkg: 'libre-baskerville', category: 'serif', weights: [400, 700], italics: [400] },
+  { family: 'Roboto', pkg: 'roboto', category: 'sans', weights: [500, 700, 900], italics: [] },
+  { family: 'Open Sans', pkg: 'open-sans', category: 'sans', weights: [600, 700, 800], italics: [] },
+  { family: 'Lato', pkg: 'lato', category: 'sans', weights: [700, 900], italics: [] },
+  { family: 'Raleway', pkg: 'raleway', category: 'sans', weights: [600, 700, 800], italics: [] },
+  { family: 'Outfit', pkg: 'outfit', category: 'sans', weights: [500, 600, 700, 800], italics: [] },
+  { family: 'Sora', pkg: 'sora', category: 'sans', weights: [600, 700, 800], italics: [] },
+  { family: 'Work Sans', pkg: 'work-sans', category: 'sans', weights: [600, 700, 800], italics: [] },
+  { family: 'Archivo', pkg: 'archivo', category: 'sans', weights: [600, 700, 800], italics: [] },
+  { family: 'Courier Prime', pkg: 'courier-prime', category: 'mono', weights: [400, 700], italics: [] },
+  { family: 'Special Elite', pkg: 'special-elite', category: 'mono', weights: [400], italics: [] },
+  { family: 'Space Mono', pkg: 'space-mono', category: 'mono', weights: [400, 700], italics: [] },
+  { family: 'IBM Plex Mono', pkg: 'ibm-plex-mono', category: 'mono', weights: [500, 700], italics: [] },
+  { family: 'Caveat', pkg: 'caveat', category: 'handwritten', weights: [600, 700], italics: [] },
+  { family: 'Dancing Script', pkg: 'dancing-script', category: 'handwritten', weights: [600, 700], italics: [] },
+  { family: 'Pacifico', pkg: 'pacifico', category: 'handwritten', weights: [400], italics: [] },
   { family: 'Permanent Marker', pkg: 'permanent-marker', category: 'handwritten', weights: [400], italics: [] },
 ];
 

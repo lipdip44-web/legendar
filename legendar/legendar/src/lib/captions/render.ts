@@ -119,21 +119,28 @@ export function drawPage(ctx: Ctx, page: CaptionPage, layout: LayoutResult, styl
   let idx = 0;
   page.lines.forEach((line, li) => {
     const lw = page.lineWidths[li];
+    const ls = page.lineScales?.[li] ?? 1;
     const baseline = top + page.baselines[li];
     const x0 = style.textAlign === 'left' ? blockLeft : rect.cx - lw / 2;
 
+    // Cada linha é desenhada num referencial próprio (origem na linha de base), já escalado.
+    ctx.save();
+    ctx.translate(x0, baseline);
+    if (ls !== 1) ctx.scale(ls, ls);
     if (style.lineBackground) {
-      const capTop = baseline - Math.max(...line.map((p) => p.sizePx)) * 0.78;
+      const natural = lw / ls;
+      const capTop = -Math.max(...line.map((p) => p.sizePx)) * 0.78;
       const padX = fs * 0.34;
       const padY = fs * 0.2;
       ctx.fillStyle = hexToRgba(style.lineBackgroundColor, style.lineBackgroundOpacity);
-      roundRect(ctx, x0 - padX, capTop - padY, lw + padX * 2, baseline - capTop + fs * 0.24 + padY * 2, fs * 0.24);
+      roundRect(ctx, -padX, capTop - padY, natural + padX * 2, -capTop + fs * 0.24 + padY * 2, fs * 0.24);
       ctx.fill();
     }
     for (const pw of line) {
-      drawWord(ctx, pw, idx, activeIdx, style, t, x0, baseline, fs, opts.pixelScale * scale * fit);
+      drawWord(ctx, pw, idx, activeIdx, style, t, 0, 0, fs, opts.pixelScale * scale * fit * ls);
       idx++;
     }
+    ctx.restore();
   });
   ctx.restore();
 

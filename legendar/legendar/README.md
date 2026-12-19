@@ -8,7 +8,7 @@ Legendas automáticas e animadas para vídeos verticais (Reels, TikTok, Shorts),
 |---|---|---|
 | Transcrição palavra a palavra | Whisper Large v3 Turbo no plano gratuito do **Groq** | Grátis, sem cartão |
 | Alternativa privada / sem internet | Whisper a correr **no navegador** (transformers.js, WebGPU) | Grátis |
-| Copiar estilo: localizar a legenda, ler o texto e ver que palavras estão noutra fonte | Modelo de visão gratuito do Groq (Qwen) | Grátis |
+| Copiar estilo: localizar a legenda, ler o texto e ver que palavras estão noutra fonte | Modelo de visão gratuito do Groq (uma só imagem por pedido, cabe no limite grátis) **ou**, sem IA, deteção local (top-hat + OCR Tesseract no navegador + transcrição do áudio do vídeo de referência) | Grátis |
 | Escolher as palavras-chave (fonte de destaque) | Modelo de texto gratuito do Groq (gpt-oss) + heurística local | Grátis |
 | Copiar estilo: cores exatas, as duas fontes, tamanhos, alinhamento, contorno, animação | Análise de píxeis no navegador (código próprio: letra a letra) | Grátis |
 | Pré-visualização e vídeo final | Canvas + WebCodecs (Mediabunny), H.264 com aceleração por hardware | Grátis |
@@ -16,7 +16,7 @@ Legendas automáticas e animadas para vídeos verticais (Reels, TikTok, Shorts),
 
 O vídeo **nunca é enviado** para nenhum servidor. Só o áudio comprimido (Opus, ~4 KB por segundo) vai para a transcrição e, ao copiar um estilo, 3 imagens pequenas. A chave do Groq fica só no servidor.
 
-Se a chave não estiver configurada, ou se o limite gratuito acabar, o site passa automaticamente para o motor local. Na cópia de estilo, pede-te para marcares a legenda num frame.
+Se a chave não estiver configurada, ou se o limite gratuito acabar, o site passa automaticamente para o motor local. Na cópia de estilo, usa a deteção local (sem IA) automaticamente; só se não encontrar nada pede para desenhares uma caixa à volta da legenda — sem escrever o texto.
 
 ## Publicar na Vercel (10 minutos)
 

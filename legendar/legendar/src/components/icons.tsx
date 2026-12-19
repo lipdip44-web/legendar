@@ -185,6 +185,23 @@ export const IconMenu = (p: P) => (
     <circle cx="19" cy="12" r="1.2" fill="currentColor" />
   </Svg>
 );
+export const IconStack = (p: P) => (
+  <Svg {...p}>
+    <rect x="6" y="3" width="12" height="16" rx="2.5" />
+    <path d="M3.5 7.5v10A2.5 2.5 0 0 0 6 20M20.5 7.5v10A2.5 2.5 0 0 1 18 20" />
+  </Svg>
+);
+export const IconArrowRight = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 12h14M13 6l6 6-6 6" />
+  </Svg>
+);
+export const IconGlobe = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+  </Svg>
+);
 export const Logo = () => (
   <span className="brand-mark">
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.8} strokeLinecap="round">

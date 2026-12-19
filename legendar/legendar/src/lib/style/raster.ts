@@ -245,7 +245,7 @@ export interface Component {
 }
 
 /** Componentes ligados (≈ letras) com caixa e centro. */
-export function components(mask: Uint8Array, w: number, h: number): Component[] {
+export function components(mask: Uint8Array, w: number, h: number, conn8 = false): Component[] {
   const seen = new Uint8Array(mask.length);
   const out: Component[] = [];
   const stack: number[] = [];
@@ -276,6 +276,16 @@ export function components(mask: Uint8Array, w: number, h: number): Component[] 
       if (x < w - 1 && mask[j + 1] && !seen[j + 1]) (seen[j + 1] = 1), stack.push(j + 1);
       if (y > 0 && mask[j - w] && !seen[j - w]) (seen[j - w] = 1), stack.push(j - w);
       if (y < h - 1 && mask[j + w] && !seen[j + w]) (seen[j + w] = 1), stack.push(j + w);
+      if (conn8) {
+        for (const d of [-w - 1, -w + 1, w - 1, w + 1]) {
+          const q = j + d;
+          if (q < 0 || q >= mask.length || !mask[q] || seen[q]) continue;
+          const qx = q % w;
+          if (Math.abs(qx - x) !== 1) continue;
+          seen[q] = 1;
+          stack.push(q);
+        }
+      }
     }
     out.push({ box: { x0, y0, x1: x1 + 1, y1: y1 + 1 }, cx: sx / n, cy: sy / n, area: n });
   }

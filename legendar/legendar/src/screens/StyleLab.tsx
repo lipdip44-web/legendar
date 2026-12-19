@@ -5,7 +5,10 @@ import { uid } from '../lib/store/db';
 import { analyseReference, sampleFrames, type AnalysisFrame, type AnalysisResult, type AnalysisStep, type ManualHint } from '../lib/style/analyze';
 import type { FontCandidate } from '../lib/style/fontMatch';
 import { cloudHealth } from '../lib/health';
-import { ensureFont, ensureStyleFonts } from '../lib/captions/fonts';
+import { transcribe } from '../lib/transcribe';
+import { warmOcr } from '../lib/style/ocr';
+import type { TimedWord } from '../lib/style/detect';
+import { ensureAllFonts, ensureFont, ensureStyleFonts } from '../lib/captions/fonts';
 import { layoutFixedLines } from '../lib/captions/layout';
 import { drawPage } from '../lib/captions/render';
 import { norm } from '../lib/transcribe/align';
@@ -16,7 +19,8 @@ import { Group, Steps } from '../components/ui';
 type Phase = { kind: 'pick' } | { kind: 'loading' } | { kind: 'mark'; reason?: string } | { kind: 'analyzing'; step: AnalysisStep } | { kind: 'result' } | { kind: 'error'; message: string };
 
 const STEPS_AUTO = [
-  { key: 'vision', label: 'A localizar a legenda e ler o texto' },
+  { key: 'vision', label: 'A localizar a legenda' },
+  { key: 'detect', label: 'A ler o texto da legenda' },
   { key: 'colors', label: 'A medir as cores exatas' },
   { key: 'font', label: 'A identificar as fontes' },
   { key: 'motion', label: 'A analisar a animação' },
@@ -37,6 +41,15 @@ export function StyleLab() {
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
+  const transcriptRef = useRef<Promise<TimedWord[] | null> | null>(null);
+  const cloudRef = useRef(false);
+
+  // Prepara já as fontes e o OCR em segundo plano (a análise fica mais rápida).
+  useEffect(() => {
+    void ensureAllFonts();
+    warmOcr();
+  }, []);
+
   const start = async (f: File) => {
     setFile(f);
     setPhase({ kind: 'loading' });
@@ -44,8 +57,14 @@ export function StyleLab() {
       const pv = await sampleFrames(f, 8);
       setPreview(pv);
       const { cloud } = await cloudHealth();
-      if (cloud) await analyse(f, pv, null);
-      else setPhase({ kind: 'mark', reason: 'A análise automática não está configurada no servidor. Marca a legenda num frame e escreve o texto.' });
+      cloudRef.current = cloud;
+      // A transcrição do áudio corrige o texto lido nas legendas (o que se diz é o que está escrito).
+      transcriptRef.current = cloud
+        ? transcribe(f, pv.duration, { engine: 'cloud', language: 'auto', localModel: 'base', emphasis: false }, () => undefined)
+            .then((ws) => ws.map((w) => ({ text: w.text, start: w.start, end: w.end })))
+            .catch(() => null)
+        : Promise.resolve(null);
+      await analyse(f, pv, null);
     } catch (e) {
       setPhase({ kind: 'error', message: (e as Error).message });
     }
@@ -53,16 +72,19 @@ export function StyleLab() {
 
   const analyse = async (f: File, pv: { frames: AnalysisFrame[]; duration: number }, manual: ManualHint | null) => {
     setUsedManual(!!manual);
-    setPhase({ kind: 'analyzing', step: manual ? 'colors' : 'vision' });
+    setPhase({ kind: 'analyzing', step: manual ? 'detect' : 'vision' });
     try {
-      const r = await analyseReference(f, pv, manual, (step) => setPhase({ kind: 'analyzing', step }));
+      const r = await analyseReference(f, pv, manual, (step) => setPhase({ kind: 'analyzing', step }), {
+        cloud: cloudRef.current,
+        transcript: transcriptRef.current ?? undefined,
+      });
       setResult(r);
       setStyle(r.style);
       setName(f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').slice(0, 40) || 'Meu estilo');
       setPhase({ kind: 'result' });
     } catch (e) {
       const err = e as Error;
-      if (!manual) setPhase({ kind: 'mark', reason: `${err.message} Podes marcar a legenda à mão.` });
+      if (!manual) setPhase({ kind: 'mark', reason: `${err.message}` });
       else setPhase({ kind: 'error', message: err.message });
     }
   };
@@ -443,7 +465,7 @@ function MarkCaption({ preview, reason, onSubmit, onCancel }: { preview: { frame
     .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
-  const ok = box && box[2] - box[0] > 0.04 && box[3] - box[1] > 0.015 && lines.length > 0;
+  const ok = box && box[2] - box[0] > 0.04 && box[3] - box[1] > 0.015;
 
   return (
     <div className="lab" style={{ gridTemplateColumns: 'minmax(0, 1fr) 340px' }}>
@@ -513,13 +535,13 @@ function MarkCaption({ preview, reason, onSubmit, onCancel }: { preview: { frame
           </Group>
           <Group title="2 · Desenha uma caixa à volta da legenda">
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              Apanha só o texto, com uma pequena margem.
+              Não precisa de ser exata: basta apanhar a zona onde aparece o texto.
             </p>
           </Group>
-          <Group title="3 · Escreve o texto que aparece">
-            <textarea className="input" rows={3} placeholder={'Uma linha por cada linha da legenda.\nPalavras noutra fonte entre *asteriscos*:\nA *French* chef'} value={text} onChange={(e) => setText(e.target.value)} aria-label="Texto da legenda" />
+          <Group title="3 · Texto (opcional)" aside={<span className="hint">é lido sozinho</span>}>
+            <textarea className="input" rows={2} placeholder={'Deixa vazio: o texto é lido automaticamente.'} value={text} onChange={(e) => setText(e.target.value)} aria-label="Texto da legenda (opcional)" />
           </Group>
-          <button className="btn btn-primary btn-lg btn-block" disabled={!ok} onClick={() => ok && onSubmit({ frameIndex: frame, box: box!, lines })}>
+          <button className="btn btn-primary btn-lg btn-block" disabled={!ok} onClick={() => ok && onSubmit({ frameIndex: frame, box: box!, lines: lines.length ? lines : undefined })}>
             Analisar estilo
           </button>
           <button className="btn btn-ghost btn-block" style={{ marginTop: 6 }} onClick={onCancel}>

@@ -5,41 +5,25 @@ const MAX_IMAGE_CHARS = 1_300_000; // ~1 MB de JPEG em base64
 
 interface Body {
   images?: string[];
+  /** Quantos frames vêm lado a lado na imagem (tira horizontal) */
+  frames?: number;
   fonts?: string[];
 }
 
-function systemPrompt(fonts: string[]): string {
+// Prompt curto: o plano gratuito do Groq limita os tokens por minuto (cada imagem ≈ 2000).
+function systemPrompt(fonts: string[], frames: number): string {
   return [
-    'You are a meticulous typographer analysing burned-in subtitles of short vertical videos (TikTok/Reels).',
-    'You receive up to 3 frames from the SAME video. Analyse ONLY the spoken-word captions (ignore logos, usernames, UI, stickers, fixed titles, text in the scene).',
-    'Many premium caption styles MIX TWO TYPEFACES: most words in a sans-serif and a few key words in a different face (often a large italic serif).',
-    'Look closely at every word and decide if it uses the main face or a secondary "emphasis" face (different family/italic/size — not just a different color).',
-    'Return ONE JSON object, no prose, with exactly these keys:',
-    '{',
-    '  "found": boolean,',
-    '  "frames": [ {                           // one per input frame, same order',
-    '     "hasCaption": boolean,',
-    '     "box": [x0, y0, x1, y1],            // tight box around ALL caption lines, normalized 0..1',
-    '     "lines": [string],                   // text exactly as displayed, one string per visual line. Wrap every word set in the EMPHASIS face in *asterisks*, e.g. "A *French* chef"',
-    '     "highlightedWord": string | null     // word shown in a different COLOR/box as the word being spoken (karaoke), if any',
-    '  } ],',
-    '  "align": "center" | "left",             // how lines are aligned relative to each other',
-    '  "fontCategory": "sans"|"condensed"|"display"|"rounded"|"serif"|"handwritten",   // MAIN face',
-    `  "fontGuesses": [string, string, string], // MAIN face: 3 closest families ONLY from: ${fonts.join(', ')}`,
-    '  "fontWeight": 400|500|600|700|800|900,',
-    '  "italic": boolean,',
-    '  "uppercase": boolean,                   // main text in ALL CAPS?',
-    '  "textColor": "#RRGGBB",',
-    '  "emphasis": { "present": boolean, "fontCategory": "serif"|"sans"|"condensed"|"display"|"handwritten", "fontGuesses": [string, string, string], "italic": boolean, "weight": 400|500|600|700|800|900, "sizeRatio": number, "color": "#RRGGBB" },',
-    '                                          // sizeRatio = emphasis cap-height / main cap-height (e.g. 1.8)',
-    '  "stroke": { "present": boolean, "color": "#RRGGBB", "thickness": "thin"|"medium"|"thick" },',
-    '  "shadow": { "present": boolean, "color": "#RRGGBB", "soft": boolean },',
-    '  "highlight": { "type": "none"|"color"|"box"|"scale", "color": "#RRGGBB", "textColorOnBox": "#RRGGBB" },',
-    '  "lineBackground": { "present": boolean, "color": "#RRGGBB", "opacity": number },',
-    '  "partialWords": boolean,                // do some frames show a phrase still being built word by word (faded/missing last words)?',
-    '  "maxWordsVisible": number, "maxLines": number, "punctuation": boolean',
-    '}',
-    'Be exact with colors. If there are no burned-in captions, set found=false.',
+    `You analyse burned-in spoken captions of a vertical video. The image is a strip of ${frames} frames side by side (left to right), all from the same video.`,
+    'Ignore logos, usernames, UI and text that is part of the scene. Styles often mix 2 typefaces: a main face and an EMPHASIS face (e.g. large italic serif) for key words.',
+    'Reply ONLY with JSON:',
+    '{"found":bool,"frames":[{"hasCaption":bool,"box":[x0,y0,x1,y1],"lines":[str],"highlightedWord":str|null}],',
+    '"align":"center"|"left","fontCategory":"sans"|"condensed"|"display"|"rounded"|"serif"|"handwritten"|"mono","fontGuesses":[str,str,str],"fontWeight":int,"italic":bool,"uppercase":bool,"textColor":"#RRGGBB",',
+    '"emphasis":{"present":bool,"fontCategory":str,"fontGuesses":[str,str,str],"italic":bool,"sizeRatio":num,"color":"#RRGGBB"},',
+    '"stroke":{"present":bool,"color":"#RRGGBB","thickness":"thin"|"medium"|"thick"},"shadow":{"present":bool,"soft":bool},',
+    '"highlight":{"type":"none"|"color"|"box"|"scale","color":"#RRGGBB","textColorOnBox":"#RRGGBB"},"lineBackground":{"present":bool,"color":"#RRGGBB","opacity":num},',
+    '"partialWords":bool,"maxWordsVisible":int,"maxLines":int,"punctuation":bool}',
+    'frames: one entry per frame, in order; box normalized 0..1 INSIDE that frame; lines = text exactly as displayed per visual line, wrap words in the emphasis face in *asterisks*.',
+    `fontGuesses only from: ${fonts.join(', ')}. sizeRatio = emphasis cap height / main cap height. highlightedWord = word in a different COLOR/box (karaoke).`,
   ].join('\n');
 }
 
@@ -55,20 +39,21 @@ export async function POST(request: Request): Promise<Response> {
   }
   const images = (body.images ?? []).filter((s) => typeof s === 'string' && s.startsWith('data:image/'));
   if (images.length === 0 || images.length > MAX_IMAGES) return errorResponse('bad_request', 'Envia de 1 a 3 imagens.', 400);
+  const frames = Math.min(6, Math.max(1, Number(body.frames) || images.length));
   if (images.some((s) => s.length > MAX_IMAGE_CHARS)) return errorResponse('too_large', 'Imagem demasiado grande.', 413);
   const fonts = (body.fonts ?? []).filter((f) => typeof f === 'string').slice(0, 60);
 
   const payload = {
     model: VISION_MODEL,
     temperature: 0.1,
-    max_completion_tokens: 2500,
+    max_completion_tokens: 1100,
     response_format: { type: 'json_object' },
     messages: [
-      { role: 'system', content: systemPrompt(fonts) },
+      { role: 'system', content: systemPrompt(fonts, frames) },
       {
         role: 'user',
         content: [
-          { type: 'text', text: `Analyse the captions in these ${images.length} frame(s). Reply with JSON only.` },
+          { type: 'text', text: `Analyse the captions in the ${frames} frame(s). JSON only.` },
           ...images.map((url) => ({ type: 'image_url', image_url: { url } })),
         ],
       },
