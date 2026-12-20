@@ -1,4 +1,5 @@
 import { errorResponse, forwardGroqError, GROQ_BASE, groqKey, json, TEXT_MODEL } from './_lib/groq.js';
+import { foreignOrigin } from './_lib/groq.js';
 
 const MAX_WORDS = 1500;
 
@@ -21,6 +22,8 @@ const SYSTEM = [
 ].join('\n');
 
 export async function POST(request: Request): Promise<Response> {
+  const blocked = foreignOrigin(request);
+  if (blocked) return blocked;
   const key = groqKey();
   if (!key) return errorResponse('no_cloud', 'IA não configurada.', 501);
   let body: Body;

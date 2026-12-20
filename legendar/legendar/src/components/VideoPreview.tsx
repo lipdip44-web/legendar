@@ -44,7 +44,7 @@ export const VideoPreview = forwardRef<PlayerHandle, Props>(function VideoPrevie
   const raf = useRef(0);
   const ui = useRef({
     hover: false,
-    drag: null as null | { dx: number; dy: number; moved: boolean; startX: number; startY: number },
+    drag: null as null | { dx: number; dy: number; moved: boolean; startX: number; startY: number; px: number; py: number; sx: number; sy: number },
     snapX: false,
     snapY: false,
     last: null as null | { x: number; y: number },
@@ -241,7 +241,8 @@ export const VideoPreview = forwardRef<PlayerHandle, Props>(function VideoPrevie
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     if (r) {
       video.current?.pause();
-      ui.current.drag = { dx: p.x - r.cx, dy: p.y - r.cy, moved: false, startX: e.clientX, startY: e.clientY };
+      const st = latest.current.style;
+      ui.current.drag = { dx: p.x - r.cx, dy: p.y - r.cy, moved: false, startX: e.clientX, startY: e.clientY, px: p.x, py: p.y, sx: st.positionX, sy: st.positionY };
       setCursor('dragging');
       paint();
     } else {
@@ -270,10 +271,12 @@ export const VideoPreview = forwardRef<PlayerHandle, Props>(function VideoPrevie
     }
     if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 3) return;
     d.moved = true;
-    let nx = (p.x - d.dx) / meta.width;
-    let ny = (p.y - d.dy) / meta.height;
+    // Desloca a posição guardada (funciona com âncora no centro, no topo ou na base).
+    let nx = d.sx + (p.x - d.px) / meta.width;
+    let ny = d.sy + (p.y - d.py) / meta.height;
+    const centred = (latest.current.style.anchorY ?? 'center') === 'center';
     ui.current.snapX = snap && Math.abs(nx - 0.5) < SNAP;
-    ui.current.snapY = snap && Math.abs(ny - 0.5) < SNAP * 0.8;
+    ui.current.snapY = snap && centred && Math.abs(ny - 0.5) < SNAP * 0.8;
     if (ui.current.snapX) nx = 0.5;
     if (ui.current.snapY) ny = 0.5;
     nx = Math.min(0.95, Math.max(0.05, nx));
