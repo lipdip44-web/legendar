@@ -228,7 +228,7 @@ export function Editor({ projectId }: { projectId: string }) {
     <>
       <header className="topbar">
         <div className="left">
-          <button className="btn btn-ghost btn-sm" onClick={() => go({ name: 'home' })}>
+          <button className="btn btn-ghost btn-sm" onClick={() => go({ name: 'home' })} aria-label="Início">
             <IconBack size={15} /> <span className="hide-sm">Início</span>
           </button>
         </div>
@@ -251,7 +251,7 @@ export function Editor({ projectId }: { projectId: string }) {
               <IconText size={19} />
               Texto
             </button>
-            <button className="tool" onClick={() => go({ name: 'style-lab' })}>
+            <button className="tool" onClick={() => go({ name: 'style-lab', returnTo: projectId })}>
               <IconWand size={19} />
               Copiar estilo
             </button>
@@ -294,8 +294,8 @@ export function Editor({ projectId }: { projectId: string }) {
         <section className="panel p-player">
           <div className="panel-head">
             <h3>Pré-visualização</h3>
-            <span className="subtle" style={{ fontSize: 12 }}>
-              {project.meta.width}×{project.meta.height}
+            <span className="subtle hide-sm" style={{ fontSize: 12 }}>
+              Arrasta a legenda para a mover · corrige palavras em <b>Texto</b>
             </span>
           </div>
           <VideoPreview ref={player} src={src} meta={project.meta} layout={layout} style={style} onTime={onTime} onPlaying={setPlaying} onMove={onMove} />

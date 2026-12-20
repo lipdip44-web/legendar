@@ -5,7 +5,7 @@ import { projectsDb, stylesDb } from './db';
 import type { Engine } from '../transcribe';
 import type { LocalModel } from '../../workers/whisper.worker';
 
-export type Screen = { name: 'home' } | { name: 'editor'; projectId: string } | { name: 'style-lab' };
+export type Screen = { name: 'home' } | { name: 'editor'; projectId: string } | { name: 'style-lab'; returnTo?: string };
 
 export interface Settings {
   engine: Engine;

@@ -8,6 +8,7 @@ import { cloudHealth } from '../lib/health';
 import { transcribe } from '../lib/transcribe';
 import { warmOcr } from '../lib/style/ocr';
 import { warmPpOcr } from '../lib/style/ppocr';
+import { projectsDb } from '../lib/store/db';
 import type { TimedWord } from '../lib/style/detect';
 import { ensureAllFonts, ensureFont, ensureStyleFonts } from '../lib/captions/fonts';
 import { layoutFixedLines } from '../lib/captions/layout';
@@ -31,7 +32,7 @@ const STEPS_AUTO = [
 
 const ANIM_LABEL: Record<string, string> = { none: 'Corte', pop: 'Pop', bounce: 'Salto', slide: 'Subir', fade: 'Fade', reveal: 'Uma a uma', rise: 'Subir' };
 
-export function StyleLab() {
+export function StyleLab({ returnTo }: { returnTo?: string } = {}) {
   const { go, saveStyle, setDefaultStyle, notify } = useApp();
   const [phase, setPhase] = useState<Phase>({ kind: 'pick' });
   const [file, setFile] = useState<File | null>(null);
@@ -112,6 +113,16 @@ export function StyleLab() {
     const s: CaptionStyle = { ...style, id: uid('s'), name: name.trim() || 'Meu estilo', builtIn: false, createdAt: Date.now(), thumbnail: await smallThumb(result.reference.dataUrl) };
     await saveStyle(s);
     setDefaultStyle(s.id);
+    if (returnTo) {
+      // Veio de um projeto: aplica o estilo novo a esse vídeo e volta ao editor.
+      const p = await projectsDb.get(returnTo).catch(() => undefined);
+      if (p) {
+        await projectsDb.put({ ...p, styleId: s.id, styleOverrides: {}, updatedAt: Date.now() });
+        notify('Estilo guardado e aplicado a este vídeo.', 'success');
+        go({ name: 'editor', projectId: returnTo });
+        return;
+      }
+    }
     notify('Estilo guardado e escolhido para os próximos vídeos.', 'success');
     go({ name: 'home' });
   };
@@ -120,15 +131,15 @@ export function StyleLab() {
     <>
       <header className="topbar">
         <div className="left">
-          <button className="btn btn-ghost btn-sm" onClick={() => go({ name: 'home' })}>
-            <IconBack size={15} /> <span className="hide-sm">Início</span>
+          <button className="btn btn-ghost btn-sm" onClick={() => go(returnTo ? { name: 'editor', projectId: returnTo } : { name: 'home' })} aria-label={returnTo ? 'Voltar ao vídeo' : 'Início'}>
+            <IconBack size={15} /> <span className="hide-sm">{returnTo ? 'Voltar ao vídeo' : 'Início'}</span>
           </button>
         </div>
         <span className="title">Copiar estilo de legendas</span>
         <div className="right">
           {phase.kind === 'result' && (
             <button className="btn btn-primary" onClick={save}>
-              Guardar estilo
+              {returnTo ? 'Guardar e aplicar' : 'Guardar estilo'}
             </button>
           )}
         </div>
