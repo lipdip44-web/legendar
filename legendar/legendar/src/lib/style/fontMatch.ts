@@ -200,7 +200,7 @@ export async function matchFont(targets: MatchTarget[], opts: MatchOpts): Promis
 function robustMean(parts: number[], n: number): number {
   if (!n) return 0;
   const all = parts.concat(Array(Math.max(0, n - parts.length)).fill(0)).sort((a, b) => b - a);
-  const k = n >= 3 ? Math.ceil(n * 0.67) : n;
+  const k = n >= 5 ? Math.ceil(n * 0.6) : n >= 3 ? Math.ceil(n * 0.67) : n;
   let t = 0;
   for (let i = 0; i < k; i++) t += all[i];
   return t / k;

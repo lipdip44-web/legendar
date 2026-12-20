@@ -6,11 +6,9 @@ import { Modal, Option } from '../components/ui';
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { settings, setSettings } = useApp();
   const [cloud, setCloud] = useState<boolean | null>(null);
-  const [gemini, setGemini] = useState<boolean | null>(null);
   useEffect(() => {
     cloudHealth().then((h) => {
       setCloud(h.cloud);
-      setGemini(!!h.gemini);
     });
   }, []);
 
@@ -53,9 +51,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
       </div>
       <div className="engine-status">
         <div>
-          <b>Google Gemini (grátis)</b>
-          <span>Vê o vídeo: texto exato, fontes e animação.</span>
-          {gemini === null ? null : gemini ? <span className="pill ok">Ativo</span> : <span className="pill warn">Sem chave</span>}
+          <b>Medição ao píxel (sem IA de visão)</b>
+          <span>Cores, tamanho, posição, sombra, linhas e animação são medidos no próprio vídeo. A transcrição do áudio ajuda a ler o texto.</span>
+          <span className="pill ok">Sempre</span>
         </div>
         <div>
           <b>Reconhecedor de fontes + criação de fontes</b>

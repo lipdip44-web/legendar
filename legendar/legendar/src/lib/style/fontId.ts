@@ -107,6 +107,8 @@ function classifierImages(targets: MatchTarget[]): OffscreenCanvas[] {
   return [mos, ...singles];
 }
 
+const DEEP_STOP = 0.86;
+
 export async function identifyFont(targets: MatchTarget[], opts: IdentifyOpts): Promise<IdentifyResult> {
   const say = opts.onProgress ?? (() => undefined);
   let google: FontDef[] = [];
@@ -192,7 +194,9 @@ export async function identifyFont(targets: MatchTarget[], opts: IdentifyOpts): 
 
   // 3. Pesquisa profunda: fontes do Google da categoria provável + todas as fontes livres
   //    fora do Google (Fontsource, Fontshare, aparelho) da mesma categoria.
-  if (opts.deep && (google.length || others.length) && (all[0]?.score ?? 0) < GOOD_SCORE) {
+  // O utilizador prefere esperar mais e acertar: a pesquisa profunda corre sempre, a menos que
+  // a primeira ronda já tenha uma fonte praticamente perfeita.
+  if (opts.deep && (google.length || others.length) && (all[0]?.score ?? 0) < DEEP_STOP) {
     const cats = new Set<FontCategory>();
     if (cat) cats.add(cat);
     for (const c of classifier.slice(0, 6)) {
@@ -214,9 +218,9 @@ export async function identifyFont(targets: MatchTarget[], opts: IdentifyOpts): 
       { pool: googleCat.slice(300, 900), label: `Ainda sem fonte igual: pesquisa ainda mais profunda em ${Math.max(0, Math.min(600, googleCat.length - 300))} fontes…` },
     ];
     for (const [ri, round] of rounds.entries()) {
-      if (!round.pool.length || (all[0]?.score ?? 0) >= GOOD_SCORE) break;
-      // A segunda ronda só vale a pena se ainda estamos longe de uma fonte igual.
-      if (ri > 0 && (all[0]?.score ?? 0) >= GOOD_SCORE * 0.95) break;
+      if (!round.pool.length || (all[0]?.score ?? 0) >= DEEP_STOP) break;
+      // A segunda ronda só se ainda não há uma fonte claramente igual.
+      if (ri > 0 && (all[0]?.score ?? 0) >= GOOD_SCORE + 0.04) break;
       say(round.label);
       const r = await matchFont(targets, {
         italic: opts.italic,
