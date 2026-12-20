@@ -251,7 +251,7 @@ function drawWord(ctx: Ctx, pw: PageWord, i: number, activeIdx: number, style: C
     // A sombra é em píxeis do canvas: multiplica pela escala atual.
     ctx.shadowColor = hexToRgba(style.shadowColor, Math.min(1, style.shadowOpacity));
     ctx.shadowBlur = style.shadowBlur * fs * s;
-    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetX = (style.shadowOffsetX ?? 0) * fs * s;
     ctx.shadowOffsetY = style.shadowOffsetY * fs * s;
   };
   const clearShadow = () => {
@@ -271,7 +271,7 @@ function drawWord(ctx: Ctx, pw: PageWord, i: number, activeIdx: number, style: C
       const passes = style.shadowOpacity > 1 ? 2 : 1;
       ctx.shadowColor = hexToRgba(style.shadowColor, Math.min(1, style.shadowOpacity / passes));
       ctx.shadowBlur = style.shadowBlur * fs * s;
-      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetX = (style.shadowOffsetX ?? 0) * fs * s;
       ctx.shadowOffsetY = style.shadowOffsetY * fs * s;
       ctx.fillStyle = fill;
       for (let k = 0; k < passes; k++) ctx.fillText(pw.display, x, baseline);

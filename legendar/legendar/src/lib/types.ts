@@ -46,6 +46,7 @@ export interface CaptionStyle {
   shadowColor: string;
   shadowBlur: number; // fração do tamanho da letra
   shadowOffsetY: number; // fração do tamanho da letra
+  shadowOffsetX?: number; // fração do tamanho da letra (sombra para o lado)
   shadowOpacity: number; // 0..1 (0 = sem sombra)
   /** Halo suave à volta das letras (0 = desligado): clareia fundos escuros e escurece fundos claros */
   glowOpacity: number;

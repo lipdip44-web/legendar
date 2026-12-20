@@ -117,6 +117,12 @@ export function StyleControls({ style, onChange, onAiEmphasis, aiBusy }: { style
                 <Field label="Suavidade">
                   <Slider label="Suavidade da sombra" value={style.shadowBlur} min={0} max={1.6} step={0.01} format={(v) => (v * 100).toFixed(0)} onChange={(v) => onChange({ shadowBlur: v })} />
                 </Field>
+                <Field label="Para baixo">
+                  <Slider label="Deslocamento vertical da sombra" value={style.shadowOffsetY} min={-0.2} max={0.3} step={0.005} format={(v) => (v * 100).toFixed(0)} onChange={(v) => onChange({ shadowOffsetY: v })} />
+                </Field>
+                <Field label="Para o lado">
+                  <Slider label="Deslocamento lateral da sombra" value={style.shadowOffsetX ?? 0} min={-0.2} max={0.3} step={0.005} format={(v) => (v * 100).toFixed(0)} onChange={(v) => onChange({ shadowOffsetX: v })} />
+                </Field>
               </>
             )}
             <Field label="Neon suave">
