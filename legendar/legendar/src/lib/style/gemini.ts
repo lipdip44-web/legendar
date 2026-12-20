@@ -1,6 +1,6 @@
 import { BufferTarget, Conversion, Mp4OutputFormat, Output } from 'mediabunny';
 import { openInput } from '../media/probe';
-import { allFonts, loadGoogleCatalog } from '../captions/fontCatalog';
+import { allFonts, loadAllCatalogs } from '../captions/fontCatalog';
 import type { FontCategory } from '../captions/fontCatalog';
 
 /** Resposta do Gemini (api/gemini.ts). Tudo opcional por segurança. */
@@ -47,7 +47,7 @@ export async function makeClip(file: Blob, duration: number, seconds = 15): Prom
 }
 
 export async function callGemini(clip: { blob: Blob; start: number; end: number }, images: Blob[]): Promise<{ analysis: GeminiAnalysis; model: string }> {
-  await loadGoogleCatalog().catch(() => []);
+  await loadAllCatalogs().catch(() => []);
   const fonts = allFonts()
     .filter((d) => d.src !== 'custom')
     .map((d) => d.family)

@@ -59,7 +59,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
         </div>
         <div>
           <b>Reconhecedor de fontes + criação de fontes</b>
-          <span>No teu navegador: ~1900 fontes do Google; se a fonte não existir, cria-a a partir do vídeo.</span>
+          <span>No teu navegador: +2200 fontes (Google, livres, Fontshare e as do aparelho); se a fonte não existir, cria-a a partir do vídeo.</span>
           <span className="pill ok">Sempre</span>
         </div>
       </div>

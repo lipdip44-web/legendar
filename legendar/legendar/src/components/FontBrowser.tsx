@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { allFonts, loadGoogleCatalog, onFontsRegistered, type FontCategory, type FontDef } from '../lib/captions/fontCatalog';
+import { allFonts, loadAllCatalogs, onFontsRegistered, type FontCategory, type FontDef } from '../lib/captions/fontCatalog';
 import { loadCustomFonts } from '../lib/captions/customFonts';
 import { ensureFont } from '../lib/captions/fonts';
 import { Modal } from './ui';
@@ -16,7 +16,7 @@ const CATS: { value: FontCategory | 'all' | 'mine'; label: string }[] = [
 
 const PAGE = 60;
 
-/** Escolher entre todas as fontes: as do site, as ~1900 do Google Fonts e as criadas a partir de vídeos. */
+/** Escolher entre todas as fontes: as do site, mais de 2200 (Google Fonts, Fontsource, Fontshare e do aparelho) e as criadas a partir de vídeos. */
 export function FontBrowser({ current, onPick, onClose, sample = 'Legendas que prendem' }: { current: string; onPick: (f: FontDef) => void; onClose: () => void; sample?: string }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<FontCategory | 'all' | 'mine'>('all');
@@ -26,7 +26,7 @@ export function FontBrowser({ current, onPick, onClose, sample = 'Legendas que p
 
   useEffect(() => {
     const off = onFontsRegistered(() => setTick((n) => n + 1));
-    Promise.all([loadGoogleCatalog(), loadCustomFonts()])
+    Promise.all([loadAllCatalogs(), loadCustomFonts()])
       .then(() => setState('ready'))
       .catch(() => setState('offline'));
     return () => {
@@ -37,7 +37,7 @@ export function FontBrowser({ current, onPick, onClose, sample = 'Legendas que p
   const list = useMemo(() => {
     void tick;
     const term = q.trim().toLowerCase();
-    const rank = (d: FontDef) => (d.src === 'custom' ? 0 : d.src === 'local' ? 1 : 2);
+    const rank = (d: FontDef) => (d.src === 'custom' ? 0 : d.src === 'local' ? 1 : d.src === 'google' ? 3 : 2);
     return allFonts()
       .filter((d) => (cat === 'all' ? true : cat === 'mine' ? d.src === 'custom' : d.category === cat || (cat === 'sans' && d.category === 'condensed') || (cat === 'display' && d.category === 'rounded')))
       .filter((d) => !term || d.family.toLowerCase().includes(term))
@@ -99,7 +99,7 @@ function FontRow({ def, sample, selected, onPick }: { def: FontDef; sample: stri
     io.observe(el);
     return () => io.disconnect();
   }, [def]);
-  const tag = def.src === 'custom' ? 'Criada' : def.src === 'local' ? 'Rápida' : null;
+  const tag = def.src === 'custom' ? 'Criada' : def.src === 'local' ? 'Rápida' : def.src === 'system' ? 'Do aparelho' : def.src === 'fontshare' ? 'Fontshare' : def.src === 'fontsource' ? 'Livre' : null;
   return (
     <button ref={ref} className={`fb-row${selected ? ' on' : ''}`} onClick={onPick}>
       <span className="fb-sample" style={{ fontFamily: ready ? `"${def.family}", system-ui` : 'system-ui', opacity: ready ? 1 : 0.35 }}>

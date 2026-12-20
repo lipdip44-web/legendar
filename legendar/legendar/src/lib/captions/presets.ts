@@ -17,6 +17,9 @@ const base: Omit<CaptionStyle, 'id' | 'name'> = {
   shadowBlur: 0.25,
   shadowOffsetY: 0.06,
   shadowOpacity: 0.55,
+  glowOpacity: 0,
+  glowColor: '#676767',
+  glowBlur: 0.4,
   highlightMode: 'color',
   highlightColor: '#FFE500',
   highlightTextColor: '#000000',
@@ -61,10 +64,18 @@ export const PRESETS: CaptionStyle[] = [
     removePunctuation: false,
     textColor: '#FFFFFF',
     strokeWidth: 0,
+    // Medido pixel a pixel nos vídeos de referência: não há sombra preta, há um halo cinzento
+    // (clareia fundos escuros, escurece fundos claros) à volta de todas as letras.
+    // Medido nos 3 vídeos: sombra preta larga e densa em todas as palavras + brilho claro
+    // ("neon" suave) só nas palavras-chave em itálico.
     shadowColor: '#000000',
-    shadowOpacity: 0.32,
-    shadowBlur: 0.45,
-    shadowOffsetY: 0.03,
+    shadowOpacity: 1.1,
+    shadowBlur: 1.35,
+    shadowOffsetY: 0,
+    glowOpacity: 0.55,
+    glowColor: '#a2a2a2',
+    glowBlur: 0.42,
+    glowOnlyEmphasis: true,
     highlightMode: 'none',
     activeScale: 1,
     emphasisMode: 'auto',

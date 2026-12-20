@@ -1,4 +1,4 @@
-import { allVariants, findFont, fontFileUrl, loadGoogleCatalog, nearestWeight, type FontDef } from './fontCatalog';
+import { allVariants, findFont, fontFileUrl, loadAllCatalogs, nearestWeight, type FontDef } from './fontCatalog';
 import { loadCustomFonts } from './customFonts';
 
 const loaded = new Map<string, Promise<void>>();
@@ -7,8 +7,8 @@ const loaded = new Map<string, Promise<void>>();
 export function ensureFont(family: string, weight: number, italic = false): Promise<void> {
   const def = findFont(family);
   if (!def) {
-    // Fonte do Google ou criada a partir de um vídeo: carrega o catálogo e tenta de novo.
-    return Promise.all([loadGoogleCatalog().catch(() => []), loadCustomFonts().catch(() => [])]).then(() =>
+    // Fonte de um catálogo externo ou criada a partir de um vídeo: carrega os catálogos e tenta de novo.
+    return Promise.all([loadAllCatalogs().catch(() => []), loadCustomFonts().catch(() => [])]).then(() =>
       findFont(family) ? ensureFont(family, weight, italic) : undefined,
     );
   }
@@ -26,7 +26,38 @@ export function ensureFont(family: string, weight: number, italic = false): Prom
   return p;
 }
 
+const fontshareCss = new Set<string>();
+
+/** Espera que o navegador tenha a variante pronta (fontes do sistema / Fontshare). */
+async function waitFace(def: FontDef, weight: number, italic: boolean) {
+  const spec = `${italic ? 'italic ' : ''}${weight} 40px "${def.family}"`;
+  const faces = await document.fonts.load(spec, 'AaBbÇç');
+  if (def.src === 'system') return;
+  if (!faces.length) throw new Error(`Fonte indisponível: ${def.family}`);
+}
+
 async function loadFace(def: FontDef, weight: number, italic: boolean) {
+  if (def.src === 'system') return waitFace(def, weight, italic);
+  if (def.src === 'fontshare') {
+    // CSS oficial do Fontshare (as fontes vêm do CDN deles, como em qualquer site).
+    const code = `${def.slug}@${weight + (italic ? 1 : 0)}`;
+    if (!fontshareCss.has(code)) {
+      fontshareCss.add(code);
+      await new Promise<void>((resolve, reject) => {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = `https://api.fontshare.com/v2/css?f[]=${encodeURIComponent(code)}&display=block`;
+        link.onload = () => resolve();
+        link.onerror = () => {
+          fontshareCss.delete(code);
+          link.remove();
+          reject(new Error(`Fontshare indisponível: ${def.family}`));
+        };
+        document.head.appendChild(link);
+      });
+    }
+    return waitFace(def, weight, italic);
+  }
   const url = fontFileUrl(def, weight, italic);
   const face = new FontFace(def.family, `url(${url})${def.src === 'custom' ? '' : " format('woff2')"}`, {
     weight: String(weight),

@@ -56,10 +56,15 @@ Abre http://localhost:5173. As funções de `/api` correm no próprio servidor d
 1. **Deteção local** (top-hat + OCR Tesseract no navegador): caixas exatas de cada letra e palavra.
 2. **Google Gemini** (opcional, grátis): vê um excerto de 15 s do vídeo e recortes nítidos → texto exato, fontes prováveis, cores, animação. Se um modelo não existir ou a quota acabar, tenta o seguinte (`GEMINI_MODELS`).
 3. **Reconhecedor neuronal** [storia-ai/font-classify](https://github.com/storia-ai/font-classify) (~3500 variantes do Google Fonts, ONNX no navegador, ~64 MB descarregados uma vez e guardados em cache).
-4. **Comparação letra a letra** com as candidatas e, se preciso, com todas as fontes do Google da mesma categoria (catálogo `public/gfonts.json`, ~1900 famílias, carregadas a pedido de fonts.gstatic.com).
-5. **Fonte criada a partir do vídeo**: se nenhuma fonte for igual, as letras do vídeo são recortadas, vetorizadas e guardadas como fonte OpenType no navegador (as letras que não apareceram vêm da fonte mais parecida).
+4. **Comparação letra a letra** com as candidatas e, se preciso, com até ~1200 fontes da mesma categoria, de quatro bibliotecas grátis (todas carregadas a pedido):
+   - **Google Fonts** — `public/gfonts.json`, ~1850 famílias (fonts.gstatic.com);
+   - **Fontsource "other"** — `public/xfonts.json`, ~250 fontes livres que não estão no Google (Geist Sans, Metropolis, Glacial Indifference, Open Sauce, Norwester, Chunk Five…), servidas por cdn.jsdelivr.net;
+   - **Fontshare** (Indian Type Foundry) — ~100 famílias grátis para uso comercial (Satoshi, General Sans, Clash Display, Cabinet Grotesk, Switzer…); a lista vem de `/api/fontshare` (em cache um dia) e as fontes do CDN do Fontshare;
+   - **Fontes do aparelho** — Impact, Futura, Avenir, Helvetica, Arial, Georgia… só aparecem se estiverem instaladas (não podem ser descarregadas legalmente).
+   Fontes pagas conhecidas (Proxima Nova, Gilroy, Gotham, The Bold Font…) são trocadas por candidatas livres parecidas, mas é a comparação que decide.
+5. **Fonte criada a partir do vídeo**: se nenhuma fonte for igual (nem a do texto nem a das palavras-chave), as letras do vídeo são recortadas, vetorizadas e guardadas como fonte OpenType no navegador (as letras que não apareceram vêm da fonte mais parecida).
 
-Para atualizar o catálogo do Google Fonts: `npx google-font-metadata` não é preciso — basta `npm pack google-font-metadata`, extrair e correr `node scripts/build-gfonts.mjs <pasta>/data/google-fonts-v1.json`.
+Para atualizar os catálogos: Google Fonts — `npm pack google-font-metadata`, extrair e correr `node scripts/build-gfonts.mjs <pasta>/data/google-fonts-v1.json`; Fontsource — `node scripts/build-xfonts.mjs` (usa a API do Fontsource; com `--offline` usa a lista guardada em `scripts/data`). O Fontshare atualiza-se sozinho.
 
 ## Limites do plano gratuito do Groq
 

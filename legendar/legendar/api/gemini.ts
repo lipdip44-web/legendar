@@ -37,7 +37,7 @@ Return ONLY JSON with exactly these keys:
  "punctuation": bool
 }
 Rules:
-- "family"/"alternatives" MUST be Google Fonts family names that look closest to the letters you see (compare letter shapes: a, g, e, R, serifs, stroke contrast, x-height, width, monospace or not, typewriter/rough edges). Choose from this list: ${fonts}
+- "family"/"alternatives": font family names that look closest to the letters you see (compare letter shapes: a, g, e, R, serifs, stroke contrast, x-height, width, monospace or not, typewriter/rough edges). "family" MUST come from this list (Google Fonts, free open-source fonts, Fontshare and common system fonts): ${fonts}. If you recognise the real font and it is a commercial font missing from the list (e.g. Proxima Nova, Gilroy, Futura, Helvetica, Gotham, The Bold Font, Komika Axis), add its real name as the FIRST item of "alternatives", followed by the closest names from the list.
 - sizeRatio = height of emphasis letters / height of main letters. centerY = vertical centre of the caption block, 0 = top, 1 = bottom.
 - animation: "page" = how a whole block enters; "word" = how each new word appears when words are added one by one; describe precisely in "description".
 - highlightedWord = the currently spoken word shown in a different COLOUR or with a box (karaoke), else null.`;
@@ -61,7 +61,7 @@ export async function POST(request: Request): Promise<Response> {
   const images = form.getAll('image').filter((x): x is File => typeof x !== 'string');
   const duration = Number(form.get('duration')) || 10;
   const fps = Math.min(8, Math.max(1, Number(form.get('fps')) || 4));
-  const fonts = String(form.get('fonts') ?? '').slice(0, 60_000);
+  const fonts = String(form.get('fonts') ?? '').slice(0, 90_000);
   let total = 0;
   for (const f of [video, ...images]) if (f && typeof f !== 'string') total += f.size;
   if (total > MAX_BYTES) return errorResponse('too_large', 'O excerto do vídeo é demasiado grande.', 413);

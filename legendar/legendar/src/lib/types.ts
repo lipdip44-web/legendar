@@ -47,6 +47,12 @@ export interface CaptionStyle {
   shadowBlur: number; // fração do tamanho da letra
   shadowOffsetY: number; // fração do tamanho da letra
   shadowOpacity: number; // 0..1 (0 = sem sombra)
+  /** Halo suave à volta das letras (0 = desligado): clareia fundos escuros e escurece fundos claros */
+  glowOpacity: number;
+  glowColor: string;
+  glowBlur: number; // fração do tamanho da letra
+  /** O brilho só nas palavras-chave (como nos vídeos de referência) ou em todas */
+  glowOnlyEmphasis?: boolean;
 
   highlightMode: HighlightMode;
   highlightColor: string; // cor da palavra ativa ou da caixa

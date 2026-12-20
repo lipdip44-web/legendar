@@ -498,7 +498,13 @@ export async function analyseReference(
   if (hasEmphasis && !emphTargets.length) notes.push('Vi duas fontes mas não consegui separar as palavras-chave; ajusta a fonte de destaque à mão se for preciso.');
 
   const italicMain = vision.italic ?? false;
-  const bestMain = mainTargets.slice().sort((a, b) => b.text.length - a.text.length).slice(0, 6);
+  // Alvos diferentes (a mesma frase em dois fotogramas pesaria a dobrar).
+  const seenText = new Set<string>();
+  const bestMain = mainTargets
+    .slice()
+    .sort((a, b) => b.text.length - a.text.length)
+    .filter((t) => (seenText.has(t.text.toLowerCase()) ? false : (seenText.add(t.text.toLowerCase()), true)))
+    .slice(0, 6);
   // Fonte monoespaçada? (mesma largura por letra em todas as palavras com texto conhecido)
   const pitchWords = lineObs.flatMap((l) =>
     l.wordBoxes
@@ -508,6 +514,7 @@ export async function analyseReference(
   const mono = looksMonospace(pitchWords);
   if (mono) notes.push('As letras têm todas a mesma largura: procurei em fontes de máquina de escrever / monoespaçadas.');
   onStep('font');
+  if (import.meta.env.DEV) console.log('TARGETS', JSON.stringify(bestMain.map((t) => [t.text, t.box])));
   const idMain = bestMain.length
     ? await identifyFont(bestMain, {
         italic: italicMain,
@@ -529,7 +536,7 @@ export async function analyseReference(
   if (!exactFont) {
     onStep('glyphs');
     try {
-      say('Esta fonte não está no Google Fonts: a criar uma fonte a partir das letras do vídeo…');
+      say('Não encontrei esta fonte em nenhuma biblioteca: a criar uma fonte a partir das letras do vídeo…');
       const words = lineObs.flatMap((l) =>
         l.wordBoxes ? l.words.map((wd, i) => ({ mask: l.mask, w: l.w, box: l.wordBoxes![i], text: wd.text, ok: !!wd.sure && !wd.emph })).filter((x) => x.ok && x.text) : [],
       );
@@ -541,11 +548,15 @@ export async function analyseReference(
         const mine = await matchFont(bestMain, { italic: null, guesses: [], pool: [def], shortlist: 4 });
         if (mine[0]) {
           fonts = [mine[0], ...fonts];
-          if (mine[0].score > top.score) {
+          // A fonte criada foi feita com estas mesmas letras, por isso parte com uma pequena
+          // vantagem: só ganha a uma fonte real (que não é igual) se for claramente melhor.
+          const need = top.score + 0.02;
+          // Com poucas letras a fonte criada seria quase toda a de reserva: não vale a pena.
+          if (mine[0].score > need && mine[0].score >= 0.5 && built.chars.length >= 12) {
             top = mine[0];
             exactFont = top.score >= GOOD_SCORE * 0.85;
             createdFont = family;
-            notes.push(`Esta fonte não existe no Google Fonts: criei "${family}" com ${built.chars.length} letras do vídeo (as outras vêm de ${fonts[1]?.family ?? 'uma fonte parecida'}). Fica guardada no navegador.`);
+            notes.push(`Esta fonte não existe nas bibliotecas grátis (Google, Fontsource, Fontshare): criei "${family}" com ${built.chars.length} letras do vídeo (as outras vêm de ${fonts[1]?.family ?? 'uma fonte parecida'}). Fica guardada no navegador.`);
           }
         }
       }
@@ -571,6 +582,31 @@ export async function analyseReference(
       ).candidates
     : [];
   let topE: FontCandidate | undefined = emphasisFonts[0];
+
+  // A fonte das palavras-chave também não existe em nenhuma biblioteca: cria-a das palavras-chave.
+  let createdEmph: string | null = null;
+  if (topE && !colorKeyword && emphTargets.length && !isExactMatch(emphasisFonts)) {
+    try {
+      say('Palavras-chave: fonte não encontrada, a criar uma a partir das letras do vídeo…');
+      const ewords = lineObs.flatMap((l) =>
+        l.wordBoxes ? l.words.map((wd, i) => ({ mask: l.mask, w: l.w, box: l.wordBoxes![i], text: wd.text, ok: !!wd.sure && !!wd.emph })).filter((x) => x.ok && x.text) : [],
+      );
+      const family = `${(opts.fontName || 'Fonte do vídeo').slice(0, 22)} destaque (vídeo)`;
+      const built = await buildFontFromVideo(ewords, { family, mono: false, onProgress: say });
+      if (built && built.chars.length >= 12) {
+        const def = await saveCustomFont({ family, data: built.data, weight: 400, italic: false, category: findFont(topE.family)?.category ?? 'display', createdAt: Date.now(), fallback: topE.family, chars: built.chars });
+        const mine = await matchFont(emphTargets.slice(0, 5), { italic: null, guesses: [], pool: [def], shortlist: 4 });
+        if (mine[0] && mine[0].score > topE.score + 0.02 && mine[0].score >= 0.5) {
+          emphasisFonts.unshift(mine[0]);
+          topE = mine[0];
+          createdEmph = family;
+          notes.push(`A fonte das palavras-chave também não existe nas bibliotecas grátis: criei "${family}" com ${built.chars.length} letras do vídeo.`);
+        }
+      }
+    } catch (e) {
+      console.warn('Não foi possível criar a fonte das palavras-chave', e);
+    }
+  }
 
   // Tamanho: altura da tinta no vídeo vs altura da tinta da fonte escolhida a 100px.
   const erosion = 2 + (TOL - median(tols.length ? tols : [TOL])) * 0.04;
@@ -728,7 +764,7 @@ export async function analyseReference(
     notes,
     usedVision,
     exactFont,
-    createdFont,
+    createdFont: createdFont ?? createdEmph,
     engine: gem ? 'gemini' : usedVision ? 'groq' : 'local',
     fontsTested: idMain.tested,
     glyphSource: lineObs.flatMap((l) =>

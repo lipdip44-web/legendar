@@ -10,8 +10,14 @@ export interface FontDef {
   family: string;
   /** Pasta do pacote @fontsource (fontes locais) */
   pkg: string;
-  /** local = servida pelo site; google = Google Fonts (a pedido); custom = criada a partir de um vídeo */
-  src?: 'local' | 'google' | 'custom';
+  /**
+   * local = servida pelo site; google = Google Fonts; fontsource = fontes livres fora do Google
+   * (Fontsource/jsDelivr); fontshare = Fontshare (ITF); system = instalada no aparelho;
+   * custom = criada a partir de um vídeo.
+   */
+  src?: 'local' | 'google' | 'fontsource' | 'fontshare' | 'system' | 'custom';
+  /** Identificador no Fontshare (para pedir o CSS) */
+  slug?: string;
   /** URLs por variante ("400", "700i", …) para fontes google/custom */
   urls?: Record<string, string>;
   /** Fonte de reserva para letras que a fonte criada não tem */
@@ -130,6 +136,186 @@ export function loadGoogleCatalog(): Promise<FontDef[]> {
       });
   }
   return googleP;
+}
+
+const XCAT: Record<string, FontCategory> = GCAT;
+const nums = (s: string) => (s ? s.split(',').map(Number) : []);
+
+let xfontsP: Promise<FontDef[]> | null = null;
+/** Fontes livres que não estão no Google (Fontsource "other": Geist, Metropolis, Glacial Indifference…). */
+export function loadFontsourceCatalog(): Promise<FontDef[]> {
+  if (!xfontsP) {
+    xfontsP = fetch('/xfonts.json')
+      .then((r) => r.json())
+      .then((j: { base: string; fonts: [string, string, string, string, string][] }) => {
+        const defs: FontDef[] = j.fonts.map(([family, c, id, w, i]) => {
+          const weights = nums(w);
+          const italics = nums(i);
+          const urls: Record<string, string> = {};
+          for (const x of weights) urls[`${x}`] = `${j.base}${id}@latest/latin-${x}-normal.woff2`;
+          for (const x of italics) urls[`${x}i`] = `${j.base}${id}@latest/latin-${x}-italic.woff2`;
+          return { family, pkg: '', src: 'fontsource' as const, category: XCAT[c] ?? 'display', weights: weights.length ? weights : italics, italics, urls };
+        });
+        registerFonts(defs);
+        return defs;
+      })
+      .catch((e) => {
+        xfontsP = null;
+        throw e;
+      });
+  }
+  return xfontsP;
+}
+
+let fontshareP: Promise<FontDef[]> | null = null;
+/** Fontshare (Satoshi, General Sans, Clash Display, Cabinet Grotesk…), grátis para uso comercial. */
+export function loadFontshareCatalog(): Promise<FontDef[]> {
+  if (!fontshareP) {
+    fontshareP = fetch('/api/fontshare')
+      .then((r) => r.json())
+      .then((j: { fonts: [string, string, string, number[], number[]][] }) => {
+        const defs: FontDef[] = (j.fonts ?? []).map(([family, c, slug, weights, italics]) => ({
+          family,
+          pkg: '',
+          src: 'fontshare' as const,
+          slug,
+          category: XCAT[c] ?? 'display',
+          weights: weights.length ? weights : italics,
+          italics,
+        }));
+        if (!defs.length) fontshareP = null;
+        registerFonts(defs);
+        return defs;
+      })
+      .catch(() => {
+        fontshareP = null;
+        return [];
+      });
+  }
+  return fontshareP;
+}
+
+/**
+ * Fontes muito usadas em vídeos que vêm instaladas no Windows/Mac/iPhone (não podem ser
+ * descarregadas legalmente). Só aparecem se o aparelho as tiver.
+ */
+const SYSTEM_FONTS: [string, FontCategory, number[], number[]][] = [
+  ['Impact', 'condensed', [400], []],
+  ['Arial', 'sans', [400, 700], [400, 700]],
+  ['Arial Black', 'display', [900], []],
+  ['Helvetica', 'sans', [400, 700], [400, 700]],
+  ['Helvetica Neue', 'sans', [400, 500, 700], [400, 700]],
+  ['Futura', 'sans', [500, 700], [500]],
+  ['Avenir', 'sans', [400, 500, 800, 900], [400]],
+  ['Avenir Next', 'sans', [400, 500, 600, 700, 800], [400, 700]],
+  ['Avenir Next Condensed', 'condensed', [500, 600, 700, 800], []],
+  ['Gill Sans', 'sans', [400, 600, 700], [400]],
+  ['Optima', 'sans', [400, 700, 800], [400]],
+  ['Verdana', 'sans', [400, 700], [400, 700]],
+  ['Tahoma', 'sans', [400, 700], []],
+  ['Trebuchet MS', 'sans', [400, 700], [400, 700]],
+  ['Segoe UI', 'sans', [400, 600, 700, 900], [400, 700]],
+  ['Calibri', 'sans', [400, 700], [400, 700]],
+  ['Century Gothic', 'sans', [400, 700], [400, 700]],
+  ['Franklin Gothic Medium', 'sans', [500], [500]],
+  ['Bahnschrift', 'condensed', [400, 600, 700], []],
+  ['Comic Sans MS', 'handwritten', [400, 700], []],
+  ['Marker Felt', 'handwritten', [400, 700], []],
+  ['Chalkboard SE', 'handwritten', [400, 700], []],
+  ['Noteworthy', 'handwritten', [400, 700], []],
+  ['Georgia', 'serif', [400, 700], [400, 700]],
+  ['Times New Roman', 'serif', [400, 700], [400, 700]],
+  ['Baskerville', 'serif', [400, 600, 700], [400, 600]],
+  ['Didot', 'serif', [400, 700], [400]],
+  ['Bodoni 72', 'serif', [400, 700], [400]],
+  ['Hoefler Text', 'serif', [400, 900], [400]],
+  ['Palatino', 'serif', [400, 700], [400, 700]],
+  ['Rockwell', 'serif', [400, 700], [400]],
+  ['American Typewriter', 'mono', [400, 700], []],
+  ['Courier New', 'mono', [400, 700], [400, 700]],
+  ['Consolas', 'mono', [400, 700], [400]],
+  ['Menlo', 'mono', [400, 700], [400]],
+];
+
+let systemDone: FontDef[] | null = null;
+/** Regista as fontes do sistema que este aparelho tem (mede o texto com e sem a fonte). */
+export function loadSystemFonts(): FontDef[] {
+  if (systemDone) return systemDone;
+  systemDone = [];
+  try {
+    const c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(10, 10) : document.createElement('canvas');
+    const ctx = c.getContext('2d') as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+    if (!ctx) return systemDone;
+    const sample = 'mmmmmmmmmlli WQgjy 0123 ÁÇãé';
+    const width = (font: string) => {
+      ctx.font = font;
+      return ctx.measureText(sample).width;
+    };
+    const generics = ['monospace', 'serif', 'sans-serif'];
+    const base = generics.map((g) => width(`40px ${g}`));
+    for (const [family, category, weights, italics] of SYSTEM_FONTS) {
+      if (registry.has(family.toLowerCase())) continue;
+      const w = weights.includes(400) ? 400 : weights[0];
+      const has = generics.some((g, i) => Math.abs(width(`${w} 40px "${family}", ${g}`) - base[i]) > 0.5);
+      if (has) systemDone.push({ family, pkg: '', src: 'system', category, weights, italics });
+    }
+    if (systemDone.length) registerFonts(systemDone);
+  } catch {
+    /* sem canvas: ignora */
+  }
+  return systemDone;
+}
+
+/** Carrega todos os catálogos (Google, Fontsource, Fontshare e fontes do sistema). */
+export function loadAllCatalogs(): Promise<FontDef[]> {
+  loadSystemFonts();
+  return Promise.all([
+    loadGoogleCatalog().catch(() => [] as FontDef[]),
+    loadFontsourceCatalog().catch(() => [] as FontDef[]),
+    loadFontshareCatalog(),
+  ]).then(() => allFonts());
+}
+
+/**
+ * Fontes pagas muito usadas → alternativas livres para testar (a comparação letra a letra
+ * decide; só servem como candidatas extra).
+ */
+const ALIASES: Record<string, string[]> = {
+  'proxima nova': ['Montserrat', 'Figtree', 'Metropolis'],
+  gilroy: ['Plus Jakarta Sans', 'Outfit', 'Urbanist', 'Metropolis'],
+  futura: ['Futura', 'Jost', 'League Spartan', 'Glacial Indifference'],
+  'futura pt': ['Futura', 'Jost', 'League Spartan'],
+  helvetica: ['Helvetica', 'Arimo', 'Inter', 'Helvetica Neue'],
+  'helvetica neue': ['Helvetica Neue', 'Arimo', 'Inter'],
+  arial: ['Arial', 'Arimo'],
+  'arial black': ['Arial Black', 'Archivo Black'],
+  impact: ['Impact', 'Anton', 'Oswald', 'League Gothic'],
+  avenir: ['Avenir', 'Avenir Next', 'Nunito Sans', 'Figtree'],
+  'avenir next': ['Avenir Next', 'Nunito Sans', 'Figtree'],
+  gotham: ['Montserrat', 'Metropolis'],
+  'sf pro': ['Inter', 'Geist'],
+  'sf pro display': ['Inter', 'Geist'],
+  'san francisco': ['Inter', 'Geist'],
+  circular: ['DM Sans', 'Figtree', 'Satoshi'],
+  'product sans': ['Google Sans', 'Poppins', 'Outfit'],
+  'the bold font': ['Archivo Black', 'Anton', 'Montserrat'],
+  'komika axis': ['Bangers', 'Luckiest Guy', 'Komika Axis'],
+  'times new roman': ['Times New Roman', 'Tinos'],
+  'neue haas grotesk': ['Inter', 'Arimo', 'Helvetica Neue'],
+  'neue montreal': ['Inter', 'Satoshi', 'General Sans'],
+  'bebas': ['Bebas Neue'],
+  'tiktok sans': ['TikTok Sans'],
+  'clash display': ['Clash Display'],
+  satoshi: ['Satoshi'],
+  'eurostile': ['Michroma', 'Orbitron'],
+  'brush script': ['Dancing Script', 'Pacifico'],
+  'courier': ['Courier New', 'Courier Prime'],
+};
+
+/** Nomes a testar para um palpite (o próprio + alternativas livres conhecidas). */
+export function expandGuess(name: string): string[] {
+  const k = name.trim().toLowerCase().replace(/\s+(bold|black|regular|medium|semibold|extrabold|heavy|italic)$/g, '');
+  return [name, ...(ALIASES[k] ?? [])];
 }
 
 /** Peso disponível mais próximo do pedido. */

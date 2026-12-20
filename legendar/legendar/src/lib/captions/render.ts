@@ -249,7 +249,7 @@ function drawWord(ctx: Ctx, pw: PageWord, i: number, activeIdx: number, style: C
   const s = pixelScale * wordScale;
   const applyShadow = () => {
     // A sombra é em píxeis do canvas: multiplica pela escala atual.
-    ctx.shadowColor = hexToRgba(style.shadowColor, style.shadowOpacity);
+    ctx.shadowColor = hexToRgba(style.shadowColor, Math.min(1, style.shadowOpacity));
     ctx.shadowBlur = style.shadowBlur * fs * s;
     ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = style.shadowOffsetY * fs * s;
@@ -260,13 +260,41 @@ function drawWord(ctx: Ctx, pw: PageWord, i: number, activeIdx: number, style: C
     ctx.shadowOffsetY = 0;
   };
 
+  // Halo "neon" suave (medido pixel a pixel nos vídeos de referência): por baixo a sombra
+  // escura larga, por cima um brilho claro estreito junto às letras, e só depois as letras.
+  const glowLayer = (style.glowOpacity ?? 0) > 0.01 && !boxed;
+  const glowHere = glowLayer && (!style.glowOnlyEmphasis || pw.emphasis);
+  const shadowFirst = hasShadow && style.strokeWidth <= 0.001;
+  {
+    // Sombra escura: opacidade acima de 1 = duas camadas (sombra mais densa, como no vídeo).
+    if (shadowFirst) {
+      const passes = style.shadowOpacity > 1 ? 2 : 1;
+      ctx.shadowColor = hexToRgba(style.shadowColor, Math.min(1, style.shadowOpacity / passes));
+      ctx.shadowBlur = style.shadowBlur * fs * s;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = style.shadowOffsetY * fs * s;
+      ctx.fillStyle = fill;
+      for (let k = 0; k < passes; k++) ctx.fillText(pw.display, x, baseline);
+      clearShadow();
+    }
+    if (glowHere) {
+      ctx.shadowColor = hexToRgba(style.glowColor || '#ffffff', Math.min(1, style.glowOpacity));
+      ctx.shadowBlur = (style.glowBlur ?? 0.4) * fs * s;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 0;
+      ctx.fillStyle = fill;
+      for (let k = 0; k < 3; k++) ctx.fillText(pw.display, x, baseline);
+      clearShadow();
+    }
+  }
+
   if (style.strokeWidth > 0.001 && !boxed) {
     if (hasShadow) applyShadow();
     ctx.strokeStyle = style.strokeColor;
     ctx.lineWidth = style.strokeWidth * fs * 2;
     ctx.strokeText(pw.display, x, baseline);
     clearShadow();
-  } else if (hasShadow) {
+  } else if (hasShadow && !shadowFirst) {
     applyShadow();
   }
   ctx.fillStyle = fill;

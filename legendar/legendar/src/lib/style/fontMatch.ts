@@ -17,6 +17,8 @@ export interface FontCandidate {
   inkHeightAt100: number;
   /** Altura da tinta a 100px para cada alvo recebido (mesma ordem; NaN se ignorado) */
   inks: number[];
+  /** Semelhança de cada alvo (diagnóstico) */
+  parts?: number[];
 }
 
 const TH = 52; // altura normalizada da comparação (mais alta = distingue fontes parecidas)
@@ -153,11 +155,11 @@ export async function matchFont(targets: MatchTarget[], opts: MatchOpts): Promis
   let n = 0;
   for (const { def, weight, italic } of shortlist) {
     if (++n % 12 === 0) await new Promise((r) => setTimeout(r, 0)); // não bloquear a página
-    let best = { score: -1, ink: 0, ls: 0, inks: [] as number[] };
+    let best = { score: -1, ink: 0, ls: 0, inks: [] as number[], parts: [] as number[] };
     for (const ls of SPACINGS) {
-      let total = 0;
       let ink = 0;
       const inks: number[] = [];
+      const parts: number[] = [];
       for (const t of prepared) {
         const r = renderText(ctx, canvas, t.text, def.family, weight, italic, ls);
         inks.push(r ? r.inkAt100 : NaN);
@@ -166,11 +168,11 @@ export async function matchFont(targets: MatchTarget[], opts: MatchOpts): Promis
         const raw = resampleMask(r.mask, r.w, r.box, t.tw, TH);
         const shape = shapeScore(t.bin, t.fill, raw, t.tw, TH);
         const arPenalty = Math.exp(-3.2 * Math.abs(Math.log(arC / t.ar)));
-        total += shape * arPenalty;
+        parts.push(shape * arPenalty);
         ink += r.inkAt100;
       }
-      const sc = total / prepared.length;
-      if (sc > best.score) best = { score: sc, ink: ink / prepared.length, ls, inks };
+      const sc = robustMean(parts, prepared.length);
+      if (sc > best.score) best = { score: sc, ink: ink / Math.max(1, parts.length), ls, inks, parts };
     }
     let score = best.score;
     const gi = opts.guesses.findIndex((g) => g.toLowerCase() === def.family.toLowerCase());
@@ -181,9 +183,23 @@ export async function matchFont(targets: MatchTarget[], opts: MatchOpts): Promis
     ctx.font = fontString(def.family, weight, 100, italic);
     setLs(ctx, 0);
     const capAt100 = ctx.measureText('H').actualBoundingBoxAscent || 70;
-    results.push({ family: def.family, weight, italic, score, letterSpacing: best.ls, capAt100, inkHeightAt100: best.ink, inks: indexOf.map((i) => (i >= 0 ? best.inks[i] : NaN)) });
+    results.push({ family: def.family, weight, italic, score, letterSpacing: best.ls, capAt100, inkHeightAt100: best.ink, inks: indexOf.map((i) => (i >= 0 ? best.inks[i] : NaN)), parts: best.parts });
   }
   return results.sort((a, b) => b.score - a.score);
+}
+
+/**
+ * Média que ignora os piores alvos: uma palavra mal lida pelo OCR (letra a mais ou a menos)
+ * baixa todas as fontes, mas não deve esconder a fonte certa, que encaixa nas outras.
+ * Com 3+ alvos usa os melhores 2/3.
+ */
+function robustMean(parts: number[], n: number): number {
+  if (!n) return 0;
+  const all = parts.concat(Array(Math.max(0, n - parts.length)).fill(0)).sort((a, b) => b - a);
+  const k = n >= 3 ? Math.ceil(n * 0.67) : n;
+  let t = 0;
+  for (let i = 0; i < k; i++) t += all[i];
+  return t / k;
 }
 
 /**
