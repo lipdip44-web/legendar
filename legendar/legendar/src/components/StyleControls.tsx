@@ -107,7 +107,7 @@ export function StyleControls({ style, onChange, onAiEmphasis, aiBusy }: { style
               </Field>
             )}
             <Field label="Sombra">
-              <Slider label="Intensidade da sombra" value={style.shadowOpacity} min={0} max={1} step={0.05} format={(v) => (v === 0 ? 'Não' : pct(v))} onChange={(v) => onChange({ shadowOpacity: v })} />
+              <Slider label="Intensidade da sombra" value={style.shadowOpacity} min={0} max={1.5} step={0.05} format={(v) => (v === 0 ? 'Não' : pct(v))} onChange={(v) => onChange({ shadowOpacity: v })} />
             </Field>
             {style.shadowOpacity > 0 && (
               <>
@@ -115,7 +115,45 @@ export function StyleControls({ style, onChange, onAiEmphasis, aiBusy }: { style
                   <ColorField label="Cor da sombra" value={style.shadowColor} onChange={(v) => onChange({ shadowColor: v })} />
                 </Field>
                 <Field label="Suavidade">
-                  <Slider label="Suavidade da sombra" value={style.shadowBlur} min={0} max={0.8} step={0.01} format={(v) => (v * 100).toFixed(0)} onChange={(v) => onChange({ shadowBlur: v })} />
+                  <Slider label="Suavidade da sombra" value={style.shadowBlur} min={0} max={1.6} step={0.01} format={(v) => (v * 100).toFixed(0)} onChange={(v) => onChange({ shadowBlur: v })} />
+                </Field>
+              </>
+            )}
+            <Field label="Neon suave">
+              <Switch
+                label="Brilho suave à volta das letras"
+                checked={(style.glowOpacity ?? 0) > 0.01}
+                onChange={(v) =>
+                  onChange(
+                    v
+                      ? // Valores medidos nos vídeos de referência do estilo Editorial.
+                        { glowOpacity: 0.55, glowColor: style.glowColor || '#a2a2a2', glowBlur: style.glowBlur || 0.42, glowOnlyEmphasis: style.glowOnlyEmphasis ?? true }
+                      : { glowOpacity: 0 },
+                  )
+                }
+              />
+            </Field>
+            {(style.glowOpacity ?? 0) > 0.01 && (
+              <>
+                <Field label="Onde">
+                  <Segmented
+                    label="Onde aplicar o brilho"
+                    value={style.glowOnlyEmphasis ? 'emph' : 'all'}
+                    options={[
+                      { value: 'emph', label: 'Palavras-chave' },
+                      { value: 'all', label: 'Todas' },
+                    ]}
+                    onChange={(v) => onChange({ glowOnlyEmphasis: v === 'emph' })}
+                  />
+                </Field>
+                <Field label="Intensidade">
+                  <Slider label="Intensidade do brilho" value={style.glowOpacity} min={0.1} max={1} step={0.05} format={pct} onChange={(v) => onChange({ glowOpacity: v })} />
+                </Field>
+                <Field label="Tamanho">
+                  <Slider label="Tamanho do brilho" value={style.glowBlur} min={0.1} max={1.2} step={0.01} format={(v) => (v * 100).toFixed(0)} onChange={(v) => onChange({ glowBlur: v })} />
+                </Field>
+                <Field label="Cor brilho">
+                  <ColorField label="Cor do brilho" value={style.glowColor} onChange={(v) => onChange({ glowColor: v })} />
                 </Field>
               </>
             )}

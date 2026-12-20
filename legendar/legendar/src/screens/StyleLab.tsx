@@ -179,7 +179,7 @@ export function StyleLab() {
               </div>
               <div className="feature-list">
                 <div>
-                  <b>~1900 fontes</b>todo o Google Fonts; se não existir, cria a fonte a partir do vídeo
+                  <b>+2200 fontes</b>Google Fonts, fontes livres, Fontshare e as do teu aparelho; se não existir, cria a fonte a partir do vídeo
                 </div>
                 <div>
                   <b>Medições exatas</b>cores, tamanho, posição e palavras-chave ao píxel

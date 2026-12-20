@@ -1,0 +1,257 @@
+0xproto|0xProto|monospace|400,700|normal,italic|latin
+absans|Absans|sans-serif|400|normal|latin
+acari-sans|Acari Sans|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+adwaita-mono|Adwaita Mono|monospace|400,700|normal,italic|latin
+adwaita-sans|Adwaita Sans|sans-serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+agave|Agave|monospace|400,700|normal|latin
+ahmi-pixel|Ahmi Pixel|display|300,350,400,600,700|normal|latin
+ahmicode|AhmiCode|monospace|300,350,400,600,700|normal,italic|latin
+ahmiprint|AhmiPrint|serif|300,350,400,600,700|normal|latin
+aileron|Aileron|sans-serif|100,300,400,600,700,800|normal,italic|latin
+aldot|Aldot|serif|400|normal,italic|latin
+allo|Allo|sans-serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+altertable-sans-display|Altertable Sans Display|display|400|normal|latin
+altertable-sans-text|Altertable Sans Text|sans-serif|300,400,500,600,700|normal,italic|latin
+aluck-ultralegible|aluck Ultralegible|sans-serif|400,700|normal,italic|latin
+aluck-ultralegible-mono|aluck Ultralegible Mono|monospace|400,700|normal,italic|latin
+anthony|Anthony|display|400|normal|latin
+apfel-grotezk|Apfel Grotezk|sans-serif|400,700|normal|latin
+arboryx|Arboryx|serif|400,700|normal,italic|latin
+arboryx-mono|Arboryx Mono|monospace|400,700|normal,italic|latin
+arclight|Arclight|display|300,400,500,600,700|normal|latin
+argentum-sans|Argentum Sans|sans-serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+aspekta|Aspekta|sans-serif|100,200,300,400,500,600,700,800,900|normal|latin
+backout|BackOut|display|500|normal|latin
+bagnard|Bagnard|serif|400|normal|latin
+bagnard-sans|Bagnard Sans|sans-serif|400|normal|latin
+basteleur|Basteleur|display|300,400|normal|latin
+blackout-midnight|Blackout Midnight|display|400|normal|latin
+blackout-sunrise|Blackout Sunrise|display|400|normal|latin
+blackout-two-am|Blackout Two AM|display|400|normal|latin
+bluu-next|Bluu Next|sans-serif|700|normal,italic|latin
+brandswot-modular|BRANDSWOT Modular|display|300,400,500,600,700,800,900|normal,italic|latin
+bubble-sans|Bubble Sans|handwriting|400|normal|latin
+cantique|Cantique|display|400|normal|latin
+charis|Charis|serif|400,500,600,700|normal,italic|latin
+cheltenham-classic|Cheltenham Classic|serif|400,500,700|normal,italic|latin
+chunk-five|Chunk Five|serif|800|normal|latin
+clear-sans|Clear Sans|sans-serif|100,300,400,500,700|normal,italic|latin,cyrillic
+cmu-bright|CMU Bright|sans-serif|500,600,700|normal,italic|latin
+cmu-classical-serif|CMU Classical Serif|serif|500|italic|latin
+cmu-concrete|CMU Concrete|serif|500,700|normal,italic|latin
+cmu-sans-serif|CMU Sans Serif|sans-serif|500,700|normal,italic|latin
+cmu-sans-serif-demi-condensed|CMU Sans Serif Demi Condensed|sans-serif|600|normal|latin
+cmu-serif|CMU Serif|serif|500,700|normal,italic|latin
+cmu-serif-upright-italic|CMU Serif Upright Italic|serif|500|italic|latin
+cmu-typewriter-text|CMU Typewriter Text|monospace|200,500,700|normal,italic|latin
+cmu-typewriter-text-variable-width|CMU Typewriter Text Variable Width|serif|500|normal,italic|latin
+comic-mono|Comic Mono|monospace|400,700|normal|latin
+commit-mono|Commit Mono|monospace|200,300,400,500,600,700|normal,italic|latin
+cooper|Cooper*|serif|400,500,600,700,800,900|normal,italic|latin
+cooper-hewitt|Cooper Hewitt|sans-serif|100,200,300,400,500,600,700,800|normal,italic|latin
+cubuk|Cubuk|display|400|normal|latin
+curto-serif|Curto Serif|serif|400,500,600,700|normal,italic|latin
+darn-display|Darn Display|display|400,800|normal|latin
+darn-text|Darn Text|sans-serif|400,700|normal|latin
+daubenton|Daubenton|serif|400|normal|latin
+dejavu-mono|DejaVu Mono|monospace|400,700|normal,italic|latin
+dejavu-sans|DejaVu Sans|sans-serif|400,700|normal,italic|latin
+dejavu-serif|DejaVu Serif|serif|400,700|normal,italic|latin
+departure-mono|Departure Mono|monospace|400|normal|latin
+dindot|DINDOT|sans-serif|400,500,600,700|normal,italic|latin
+dinish|DINish|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+dinish-condensed|DINish Condensed|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+dinish-expanded|DINish Expanded|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+dinsical|Dinsical|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+dotmatrix-code|DotMatrix Code|monospace|400,700|normal,italic|latin
+dotmatrix-mono|DotMatrix Mono|monospace|400,700|normal,italic|latin
+dotmatrix-sans|DotMatrix Sans|sans-serif|400,700|normal,italic|latin
+doulos-sil|Doulos SIL|serif|400|normal|latin
+drafting-mono|Drafting Mono|monospace|100,200,300,400,500,600,700|normal,italic|latin
+easytype-focus|EasyType Focus|sans-serif|400,700|normal,italic|latin
+easytype-sans|EasyType Sans|sans-serif|400,700|normal,italic|latin
+easytype-steady|EasyType Steady|sans-serif|400,700|normal,italic|latin
+elstob|Elstob|serif|200,300,400,500,600,700,800|normal,italic|latin
+estrada|Estrada|display|300,400,500,600,700|normal|latin
+eudoxus-sans|Eudoxus Sans|sans-serif|200,300,400,500,700,800|normal|latin
+fantasque-sans-mono|Fantasque Sans Mono|monospace|400,700|normal,italic|latin
+firago|FiraGO|sans-serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+fis|Fis|monospace|400|normal|latin
+fjellrune|Fjellrune|display|400|normal|latin
+fluma|Fluma|display|400|normal|latin
+garamontio|Garamontio|serif|400,450,500,600,700,800|normal,italic|latin
+geist-sans|Geist Sans|sans-serif|100,200,300,400,500,600,700,800,900|normal|latin
+geist-serif|Geist Serif|serif|400|normal|latin
+gentium|Gentium|serif|400,500,600,700,800|normal,italic|latin
+gentium-book|Gentium Book|serif|400,500,600,700|normal,italic|latin
+glacial-indifference|Glacial Indifference|sans-serif|400,500,600,700|normal|latin
+goeist|Goeist|sans-serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+goeist-mono|Goeist Mono|monospace|100,200,300,400,500,600,700,800,900|normal,italic|latin
+grotesk|Grotesk|sans-serif|120,310,500,600|normal|latin
+gulax|Gulax|display|400|normal|latin
+halo-rounded|Halo Rounded|sans-serif|300,400,500,600,700|normal|latin
+hasklig|Hasklig|monospace|200,300,400,500,600,700,900|normal,italic|latin
+haskoy|Haskoy|sans-serif|100,200,300,400,500,600,700,800|normal,italic|latin
+hauora-sans|Hauora Sans|sans-serif|200,300,400,500,600,700,800|normal|latin
+heuristica|Heuristica|serif|400,700|normal,italic|latin
+hyle-deco|Hyle Deco|display|400|normal,italic|latin
+ia-writer-duo|iA Writer Duo|monospace|400,700|normal,italic|latin
+ia-writer-mono|iA Writer Mono|monospace|400,700|normal,italic|latin
+ia-writer-quattro|iA Writer Quattro|sans-serif|400,700|normal,italic|latin
+igne|Igne|display|400,700|normal|latin
+ilmek-kanavice|Ilmek Kanavice|display|400,700|normal|latin
+ilmek-orgu|Ilmek Orgu|display|400,700|normal|latin
+imago-mundi-mei|Imago Mundi Mei|display|400|normal|latin
+interlope|Interlope|handwriting|400|normal|latin
+iosevka|Iosevka|monospace|100,200,300,400,500,600,700,800,900|normal,italic|latin
+iosevka-aile|Iosevka Aile|monospace|100,200,300,400,500,600,700,800,900|normal,italic|latin
+iosevka-curly|Iosevka Curly|monospace|100,200,300,400,500,600,700,800,900|normal,italic|latin
+iosevka-curly-slab|Iosevka Curly Slab|monospace|100,200,300,400,500,600,700,800,900|normal,italic|latin
+iosevka-etoile|Iosevka Etoile|monospace|100,200,300,400,500,600,700,800,900|normal,italic|latin
+ioskeley-mono|Ioskeley Mono|monospace|100,200,300,350,400,500,600,700,800,900|normal,italic|latin
+jharokha|Jharokha|display|400,700,900|normal|latin
+juliamono|JuliaMono|monospace|300,400,500,600,700,800,900|normal,italic|latin
+junction|Junction|sans-serif|300,400,700|normal|latin
+junicode-vf|Junicode VF|serif|300,400,500,600,700|normal,italic|latin
+kabartma|Kabartma|display|400|normal|latin
+kabartma-serit|Kabartma Serit|display|400|normal|latin
+kalem-kesik|Kalem Kesik|display|400|normal|latin
+kalem-kontrast|Kalem Kontrast|display|400|normal|latin
+kalem-lokum|Kalem Lokum|display|400|normal|latin
+kalem-serit|Kalem Serit|display|400|normal|latin
+kariye|Kariye|display|300,400|normal|latin
+karmilla|Karmilla|sans-serif|400,700|normal|latin
+kecal|Kecal|sans-serif|200,300,400,500,600,700,800|normal|latin
+kibernetyk-mono|Kibernetyk Mono|monospace|100,200,300,400,500,600,700|normal|latin
+landui-pro|LandUI Pro|sans-serif|100,200,300,400,500,600,700,800,900|normal|latin
+lavasciuga|Lavasciuga|display|700|normal|latin
+league-mono|League Mono|monospace|100,200,300,400,500,600,700,800|normal|latin
+letterwell-infant|Letterwell Infant|serif|400,500,600,700|normal|latin
+letterwell-primary|Letterwell Primary|serif|400,500,600,700|normal|latin
+lextrall|Lextrall|sans-serif|100,200,300,400,500,600,700,800,900|normal|latin
+libron|Libron|serif|400,700|normal,italic|latin
+lil-grotesk|Lil Grotesk|sans-serif|100,200,300,400,500,600,700,800,900|normal|latin
+line-seed-sans|LINE Seed Sans|sans-serif|250,400,700,800,900|normal|latin
+lineal|Lineal|sans-serif|200,300,400,600,700,800,900|normal|latin
+loci|Loci|display|400|normal|latin
+maple-mono|Maple Mono|monospace|100,200,300,400,500,600,700,800|normal,italic|latin
+margazhi|Margazhi|display|400,700|normal|latin
+martian-grotesk|Martian Grotesk|sans-serif|100,200,300,400,500,600,700,800,900,1000|normal|latin
+matris|Matris|display|400|normal|latin
+matris-kod|Matris Kod|display|400|normal|latin
+mattone|Mattone|sans-serif|400,700,900|normal|latin
+mazius-display|Mazius Display|serif|400,700|normal,italic|latin
+mckitrick|Mckitrick|display|400|normal|latin
+medeo-mono|Medeo Mono|monospace|100,200,300,400,500,600,700,800,900|normal,italic|latin
+medeo-pixel|Medeo Pixel|display|400|normal|latin
+medeo-sans|Medeo Sans|sans-serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+medeo-serif|Medeo Serif|serif|400|normal|latin
+mess|Mess|display|400|normal|latin
+metropolis|Metropolis|sans-serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+minipax|Minipax|serif|400,500,600,700|normal|latin
+miracode|Miracode|monospace|400|normal|latin
+mluvka|Mluvka|sans-serif|200,300,400,500,600,700,800,900|normal|latin
+modul|Modul|display|400,700|normal|latin
+modul-dot|Modul Dot|display|400,700|normal|latin
+modul-grid|Modul Grid|display|400,700|normal|latin
+monaspace-argon|Monaspace Argon|monospace|200,300,400,500,600,700,800|normal,italic|latin
+monaspace-krypton|Monaspace Krypton|monospace|200,300,400,500,600,700,800|normal,italic|latin
+monaspace-neon|Monaspace Neon|monospace|200,300,400,500,600,700,800|normal,italic|latin
+monaspace-radon|Monaspace Radon|handwriting|200,300,400,500,600,700,800|normal,italic|latin
+monaspace-xenon|Monaspace Xenon|serif|200,300,400,500,600,700,800|normal,italic|latin
+monocraft|Monocraft|monospace|200,300,400,600,700,900|normal,italic|latin
+mononoki|Mononoki|monospace|400,700|normal,italic|latin
+monostain|Monostain|monospace|400,700|normal,italic|latin
+mourier|Mourier|display|400|normal|latin
+multa-pecunia|Multa Pecunia|sans-serif|100,200,300,400,500,600,700,800,900,950|normal,italic|latin
+nacelle|Nacelle|sans-serif|100,200,300,400,600,700,800,900|normal,italic|latin
+nafile|Nafile|display|100,200,300,400,500,600,700,800,900|normal|latin
+nebula-sans|Nebula Sans|sans-serif|300,400,500,600,700,900|normal,italic|latin
+necto-mono|Necto Mono|monospace|400|normal|latin
+nini-mono|Nini Mono|monospace|100,300,400,600,700|normal,italic|latin
+nini-sans|Nini Sans|sans-serif|100,300,400,600,700|normal,italic|latin
+norwester|Norwester|sans-serif|400|normal|latin
+noto-mono|Noto Mono|monospace|400|normal|latin
+nyght-serif|Nyght Serif|serif|300,400,500,700,800|normal,italic|latin
+oare-sans|Oare Sans|sans-serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+obvia|Obvia|sans-serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+obvia-mono|Obvia Mono|monospace|100,200,300,400,500,600,700,800,900|normal,italic|latin
+odra-sans|Odra Sans|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+open-runde|Open Runde|sans-serif|400,500,600,700|normal|latin
+open-sauce-one|Open Sauce One|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+open-sauce-sans|Open Sauce Sans|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+open-sauce-two|Open Sauce Two|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+opendyslexic|OpenDyslexic|sans-serif|400,700|normal,italic|latin
+optician-sans|Optician Sans|sans-serif|400|normal|latin
+ortica-angular|Ortica Angular|serif|700|normal|latin
+ortica-linear|Ortica Linear|serif|300,400,700|normal|latin
+ostrich-sans|Ostrich Sans|sans-serif|300,400,700,900|normal|latin
+overused-grotesk|Overused Grotesk|sans-serif|300,350,400,500,600,700,800,900|normal,italic|latin
+panamera|Panamera|sans-serif|100,200,300,400,500,600,700,800,900|normal|latin
+pandai-junior|Pandai Junior|sans-serif|300,400,500,600,700|normal,italic|latin
+paper-mono|Paper Mono|monospace|100,200,300,400,500,600,700,800|normal|latin
+pass-a38|Pass A38|sans-serif|100,200,300,400,500,600,700|normal,italic|latin
+peace-sans|Peace Sans|sans-serif|400|normal|latin
+pitagon-sans|Pitagon Sans|sans-serif|400,500,600,700,800,900|normal|latin
+pitagon-sans-mono|Pitagon Sans Mono|monospace|100,200,300,400,500,600,700,800|normal,italic|latin
+pitagon-sans-text|Pitagon Sans Text|sans-serif|200,300,400,500,600,700,800|normal,italic|latin
+pitagon-serif|Pitagon Serif|serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+planetaire-mono-text|Planetaire Mono Text|monospace|400,500,600,700,800|normal,italic|latin
+pocketgull|PocketGull|sans-serif|400,700,900|normal,italic|latin
+pocketgull-inline|PocketGull Inline|display|400|normal|latin
+pocketgull-mono|PocketGull Mono|monospace|400,700|normal,italic|latin
+pocketgull-slab|PocketGull Slab|slab-serif|400,700|normal|latin
+pretendard|Pretendard|sans-serif|100,200,300,400,500,600,700,800,900|normal|latin
+proxy-mono|Proxy Mono|monospace|100,200,300,400,500,600,700,800,900|normal|latin
+publica-ignominia|Publica Ignominia|sans-serif|100,200,300,400,500,600,700,800,900|normal,italic|latin
+raveo|Raveo|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+remedy-sans|Remedy Sans|sans-serif|300,350,400,600,700|normal|latin
+ribes|Ribes|display|200,400,900|normal|latin
+rit-rachana|RIT Rachana|serif|400,700|normal,italic|latin
+rondel|Rondel|display|400|normal|latin
+rondel-coin|Rondel Coin|display|400|normal|latin
+rondel-ring|Rondel Ring|display|400|normal|latin
+ronzino|Ronzino|sans-serif|400,500,700|normal,italic|latin
+route-159|Route 159|sans-serif|250,300,400,600,700|normal,italic|latin
+rubik-one|Rubik One|sans-serif|400|normal|latin
+saguna-mono|Saguna Mono|monospace|300,400,500,700|normal,italic|latin
+scrivi|Scrivi|handwriting|400|normal|latin
+selawik|Selawik|sans-serif|300,400,600,700|normal|latin
+server-mono|Server Mono|monospace|400|normal,italic|latin
+shelf-serif|Shelf Serif|serif|300,400,500,600,700|normal|latin
+sinistre|Sinistre|display|400,500,600,700,800,900|normal|latin
+sixrow|Sixrow|display|100,200,300,400,500,600,700,800|normal,italic|latin
+sixrow-mono|Sixrow Mono|monospace|100,200,300,400,500,600,700,800|normal,italic|latin
+sligoil|Sligoil|monospace|400,500,700|normal|latin
+snark|Snark|handwriting|400|normal|latin
+solvik|Solvik|sans-serif|200,300,400,600,700,800,900|normal,italic|latin
+sporting-grotesque|Sporting Grotesque|sans-serif|400,700|normal|latin
+sudo|Sudo|monospace|200,300,400,500,600,700|normal,italic|latin
+sudo-ui|Sudo UI|sans-serif|200,300,400,500,600,700|normal,italic|latin
+sutra-mono|Sutra Mono|monospace|300,400,700|normal|latin
+techna-sans|Techna Sans|sans-serif|400|normal|latin
+tekryno|Tekryno|display|400|normal|latin
+teleportation-one|Teleportation One|display|400|normal|latin
+threadline-applique|Threadline Applique|display|400,700|normal|latin
+threadline-chain|Threadline Chain|display|400,700|normal|latin
+threadline-plain|Threadline Plain|display|400|normal|latin
+threadline-running|Threadline Running|display|400|normal|latin
+threadline-satin|Threadline Satin|display|400,700|normal|latin
+threadline-woven|Threadline Woven|display|400,800|normal|latin
+tracet-lligada|Tracet Lligada|handwriting|400,700|normal|latin
+tracet-pal|Tracet Pal|handwriting|100,400,700,800|normal|latin
+traveller-screen|Traveller Screen|sans-serif|400,500,600,700|normal,italic|latin
+traveller-sign|Traveller Sign|sans-serif|400,500,600,700|normal|latin
+trickster|Trickster|display|400|normal|latin
+turkelton-two|Turkelton Two|sans-serif|100,200,300,400,500,600,700,900|normal,italic|latin
+unageo|Unageo|sans-serif|300,400,500,600,700,800,900|normal,italic|latin
+uncut-sans|Uncut Sans|sans-serif|300,400,500,600,700|normal,italic|latin
+vektra|Vektra|display|400|normal|latin
+vermiglione|Vermiglione|serif|400,450,500,600,700|normal,italic|latin
+vigil|Vigil|sans-serif|200,300,400,500,600,700,800,900|normal,italic|latin
+vigil-serif|Vigil Serif|serif|200,300,400,500,600,700,800,900|normal,italic|latin
+virgil|Virgil|handwriting|400|normal|latin
+vtf-victorianna|VTF Victorianna|display|200|normal,italic|latin
+wanted-sans-std|Wanted Sans Std|sans-serif|400,500,600,700,800,900,1000|normal|latin
+win95fa|WIN95FA|sans-serif|400|normal|latin
+yantar|Yantar|display|300,400,700|normal|latin

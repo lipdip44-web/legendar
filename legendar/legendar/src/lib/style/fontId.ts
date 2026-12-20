@@ -1,4 +1,4 @@
-import { allFonts, findFont, FONT_CATALOG, loadGoogleCatalog, type FontCategory, type FontDef } from '../captions/fontCatalog';
+import { allFonts, expandGuess, findFont, FONT_CATALOG, loadAllCatalogs, loadGoogleCatalog, type FontCategory, type FontDef } from '../captions/fontCatalog';
 import { classifyFont, type ClassifiedFont } from './fontClassifier';
 import { matchFont, type FontCandidate, type MatchTarget } from './fontMatch';
 import { maskBounds } from './raster';
@@ -111,10 +111,14 @@ export async function identifyFont(targets: MatchTarget[], opts: IdentifyOpts): 
   const say = opts.onProgress ?? (() => undefined);
   let google: FontDef[] = [];
   try {
+    say('A juntar as bibliotecas de fontes (Google, livres, Fontshare e do aparelho)…');
+    await loadAllCatalogs();
     google = await loadGoogleCatalog();
   } catch {
     say('Sem ligação ao Google Fonts: comparo só com as fontes do site.');
   }
+  // Fontes fora do Google: Fontsource (livres), Fontshare e fontes instaladas no aparelho.
+  const others = allFonts().filter((d) => d.src === 'fontsource' || d.src === 'fontshare' || d.src === 'system');
 
   // 1. Reconhecedor neuronal (3500 variantes do Google Fonts), se conseguir descarregar o modelo.
   let classifier: ClassifiedFont[] = [];
@@ -160,7 +164,8 @@ export async function identifyFont(targets: MatchTarget[], opts: IdentifyOpts): 
     if (d && d.src !== 'custom') fams.set(d.family, d);
   };
   for (const d of FONT_CATALOG) add(d.family);
-  for (const g of opts.guesses) add(g);
+  const guesses = [...new Set(opts.guesses.flatMap(expandGuess))];
+  for (const g of guesses) add(g);
   for (const c of classifier) add(c.family);
   const cat = opts.monospace ? 'mono' : opts.category;
   if (opts.monospace) {
@@ -172,7 +177,7 @@ export async function identifyFont(targets: MatchTarget[], opts: IdentifyOpts): 
   let tested = 0;
   const r1 = await matchFont(targets, {
     italic: opts.italic,
-    guesses: [...opts.guesses, ...classifier.slice(0, 8).map((c) => c.family)],
+    guesses: [...guesses, ...classifier.slice(0, 8).map((c) => c.family)],
     category: cat,
     weightHint: opts.weightHint,
     pool: [...fams.values()],
@@ -185,33 +190,47 @@ export async function identifyFont(targets: MatchTarget[], opts: IdentifyOpts): 
   });
   let all = r1;
 
-  // 3. Pesquisa profunda: todas as fontes do Google da categoria provável.
-  if (opts.deep && google.length && (all[0]?.score ?? 0) < GOOD_SCORE) {
+  // 3. Pesquisa profunda: fontes do Google da categoria provável + todas as fontes livres
+  //    fora do Google (Fontsource, Fontshare, aparelho) da mesma categoria.
+  if (opts.deep && (google.length || others.length) && (all[0]?.score ?? 0) < GOOD_SCORE) {
     const cats = new Set<FontCategory>();
     if (cat) cats.add(cat);
     for (const c of classifier.slice(0, 6)) {
       const d = findFont(c.family);
       if (d) cats.add(d.category);
     }
+    for (const c of all.slice(0, 3)) {
+      const d = findFont(c.family);
+      if (d) cats.add(d.category);
+    }
     if (!cats.size) cats.add('sans');
     if (cats.has('mono')) cats.add('display');
-    // As famílias mais parecidas com as melhores até agora primeiro; no máximo 300 (rapidez).
-    const pool2 = google.filter((d) => cats.has(d.category) && !fams.has(d.family))
-      .sort((a, b) => b.weights.length + b.italics.length - (a.weights.length + a.italics.length))
-      .slice(0, 300);
-    say(`Não encontrei uma igual: a procurar em mais ${pool2.length} fontes do Google…`);
-    const r2 = await matchFont(targets, {
-      italic: opts.italic,
-      guesses: opts.guesses,
-      category: cat,
-      weightHint: opts.weightHint,
-      pool: pool2,
-      shortlist: 72,
-      maxWeights: 2,
-      onProgress: (d, t) => say(`Pesquisa profunda: ${d}/${t} fontes carregadas`, d / t),
-    });
-    tested += pool2.length;
-    all = [...r1, ...r2].sort((a, b) => b.score - a.score);
+    if (cats.has('sans')) cats.add('condensed');
+    const bySize = (a: FontDef, b: FontDef) => b.weights.length + b.italics.length - (a.weights.length + a.italics.length);
+    const googleCat = google.filter((d) => cats.has(d.category) && !fams.has(d.family)).sort(bySize);
+    const othersCat = others.filter((d) => cats.has(d.category) && !fams.has(d.family));
+    const rounds: { pool: FontDef[]; label: string }[] = [
+      { pool: [...othersCat, ...googleCat.slice(0, 300)], label: `Não encontrei uma igual: a procurar em mais ${othersCat.length + Math.min(300, googleCat.length)} fontes (Google, livres, Fontshare e do aparelho)…` },
+      { pool: googleCat.slice(300, 900), label: `Ainda sem fonte igual: pesquisa ainda mais profunda em ${Math.max(0, Math.min(600, googleCat.length - 300))} fontes…` },
+    ];
+    for (const [ri, round] of rounds.entries()) {
+      if (!round.pool.length || (all[0]?.score ?? 0) >= GOOD_SCORE) break;
+      // A segunda ronda só vale a pena se ainda estamos longe de uma fonte igual.
+      if (ri > 0 && (all[0]?.score ?? 0) >= GOOD_SCORE * 0.95) break;
+      say(round.label);
+      const r = await matchFont(targets, {
+        italic: opts.italic,
+        guesses,
+        category: cat,
+        weightHint: opts.weightHint,
+        pool: round.pool,
+        shortlist: 72,
+        maxWeights: 2,
+        onProgress: (d, t) => say(`Pesquisa profunda: ${d}/${t} fontes carregadas`, d / t),
+      });
+      tested += round.pool.length;
+      all = [...all, ...r].sort((a, b) => b.score - a.score);
+    }
   }
   return { candidates: all, classifier, tested };
 }
