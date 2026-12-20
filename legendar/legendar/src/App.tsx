@@ -42,7 +42,7 @@ export default function App() {
         <Home onSettings={() => setSettings(true)} />
       ) : (
         <Suspense fallback={<Loading />}>
-          {screen.name === 'editor' ? <Editor key={screen.projectId} projectId={screen.projectId} /> : <StyleLab />}
+          {screen.name === 'editor' ? <Editor key={screen.projectId} projectId={screen.projectId} /> : <StyleLab returnTo={screen.returnTo} />}
         </Suspense>
       )}
 
