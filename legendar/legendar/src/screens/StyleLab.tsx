@@ -7,6 +7,7 @@ import type { FontCandidate } from '../lib/style/fontMatch';
 import { cloudHealth } from '../lib/health';
 import { transcribe } from '../lib/transcribe';
 import { warmOcr } from '../lib/style/ocr';
+import { warmPpOcr } from '../lib/style/ppocr';
 import type { TimedWord } from '../lib/style/detect';
 import { ensureAllFonts, ensureFont, ensureStyleFonts } from '../lib/captions/fonts';
 import { layoutFixedLines } from '../lib/captions/layout';
@@ -56,6 +57,7 @@ export function StyleLab() {
   useEffect(() => {
     void ensureAllFonts();
     warmOcr();
+    warmPpOcr();
   }, []);
 
   const start = async (f: File) => {

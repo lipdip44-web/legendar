@@ -588,6 +588,14 @@ export async function buildFontFromVideo(
       list = list.filter((s) => Math.abs(Math.log(s.w / s.h / mAr)) < 0.22 && Math.abs(s.above - mAb) < capPx * 0.18);
       if (!list.length) continue;
     }
+    // 1b. Altura plausível: letras pequenas (a, c, e, m, n, o, u…) têm a altura x; altas (b, d, h,
+    //     maiúsculas) a altura das maiúsculas. Um recorte muito diferente é um erro de leitura.
+    {
+      const hMed = med(list.map((s) => s.h));
+      const abMed = med(list.map((s) => s.above));
+      if (/^[acemnorsuvwxz]$/.test(ch) && xPx && (Math.abs(Math.log(abMed / xPx)) > 0.3 || hMed < xPx * 0.7)) continue;
+      if (/^[A-Zbdhklt]$/.test(ch) && capPx && Math.abs(Math.log(abMed / capPx)) > 0.3) continue;
+    }
     // 2. Comparada com a mesma letra na fonte de reserva: uma proporção muito diferente indica
     //    letras coladas ou cortadas → usa a reserva.
     const ar0 = med(list.map((s) => s.w / s.h));

@@ -357,7 +357,7 @@ export async function analyseReference(
     }
   }
 
-  if (import.meta.env.DEV) console.log('DETECT', JSON.stringify({ colors: det.colors, main: det.mainColor, hl: det.highlightIdx, caps: det.captions.map((c) => ({ f: c.frameIdx, m: c.marked, ci: c.lines.map((l) => l.words.map((w) => w.colorIdx)), lb: c.lines.map((l) => [l.box.x0, l.box.x1]) })) }));
+  if (import.meta.env.DEV) console.log('DETECT', JSON.stringify({ colors: det.colors, main: det.mainColor, hl: det.highlightIdx, caps: det.captions.map((c) => ({ f: c.frameIdx, m: c.marked, ci: c.lines.map((l) => l.words.map((w) => `${w.colorIdx}:${(w.colorShare ?? 1).toFixed(2)}`)), lb: c.lines.map((l) => [l.box.x0, l.box.x1]) })) }));
   // Palavra noutra cor (mesma fonte): sem a IA a dizer que é karaoke, é uma palavra-chave colorida.
   const colorKeyword = det.highlightIdx >= 0 && gem?.highlight?.type !== 'color' && vision.highlight?.type !== 'color';
   if (colorKeyword) {
@@ -443,7 +443,7 @@ export async function analyseReference(
     wordBoxes?: Box[];
   };
   const lineObs: LineObs[] = [];
-  const blockCenters: { x: number; y: number }[] = [];
+  const blockCenters: { x: number; y: number; top?: number; bot?: number; n?: number }[] = [];
   const alignVotes = { left: 0, center: 0 };
   let maxLineFrac = 0;
   const tols: number[] = [];
@@ -489,7 +489,7 @@ export async function analyseReference(
         const right = Math.max(...lineBoxes.map((b) => b.x1));
         const top = Math.min(...lineBoxes.map((b) => b.y0));
         const bot = Math.max(...lineBoxes.map((b) => b.y1));
-        blockCenters.push({ x: (o.box.x0 + (left + right) / 2) / o.img.w, y: (o.box.y0 + (top + bot) / 2) / o.img.h });
+        blockCenters.push({ x: (o.box.x0 + (left + right) / 2) / o.img.w, y: (o.box.y0 + (top + bot) / 2) / o.img.h, top: (o.box.y0 + top) / o.img.h, bot: (o.box.y0 + bot) / o.img.h, n: lineBoxes.length });
         if (lineBoxes.length >= 2) {
           const spread = (a: number[]) => Math.max(...a) - Math.min(...a);
           if (spread(lineBoxes.map((b) => b.x1 - b.x0)) > w * 0.06) {
@@ -682,10 +682,13 @@ export async function analyseReference(
   };
 
   // A fonte não existe no Google Fonts: cria-a a partir das letras do vídeo.
-  if (!exactFont) {
+  // Tenta criar a fonte também quando a «igual» encontrada é só razoável (< 78%): a criada só
+  // ganha se for claramente melhor (mais margem quando a real já parecia igual).
+  const realWasExact = exactFont;
+  if (!exactFont || top.score < 0.78) {
     onStep('glyphs');
     try {
-      say('Não encontrei esta fonte em nenhuma biblioteca: a criar uma fonte a partir das letras do vídeo…');
+      say(exactFont ? 'A comparar com uma fonte criada a partir das letras do vídeo…' : 'Não encontrei esta fonte em nenhuma biblioteca: a criar uma fonte a partir das letras do vídeo…');
       const gw = await glyphWords((wd) => !!wd.sure && !wd.emph, [textRgb]);
       const words = gw.words;
       const gapsPx = lineObs.flatMap((l) => (l.wordBoxes ? l.wordBoxes.slice(1).map((b, i) => b.x0 - l.wordBoxes![i].x1).filter((g) => g > 0) : []));
@@ -698,7 +701,7 @@ export async function analyseReference(
           fonts = [mine[0], ...fonts];
           // A fonte criada foi feita com estas mesmas letras, por isso parte com uma pequena
           // vantagem: só ganha a uma fonte real (que não é igual) se for claramente melhor.
-          const need = top.score + 0.02;
+          const need = top.score + (realWasExact ? 0.06 : 0.02);
           // Com poucas letras a fonte criada seria quase toda a de reserva: não vale a pena.
           if (mine[0].score > need && mine[0].score >= 0.5 && built.chars.length >= 12) {
             top = mine[0];
@@ -733,7 +736,8 @@ export async function analyseReference(
 
   // A fonte das palavras-chave também não existe em nenhuma biblioteca: cria-a das palavras-chave.
   let createdEmph: string | null = null;
-  if (topE && !colorKeyword && emphTargets.length && !isExactMatch(emphasisFonts)) {
+  const emphExact = isExactMatch(emphasisFonts);
+  if (topE && !colorKeyword && emphTargets.length && (!emphExact || topE.score < 0.78)) {
     try {
       say('Palavras-chave: fonte não encontrada, a criar uma a partir das letras do vídeo…');
       const ewords = (await glyphWords((wd) => !!wd.sure && !!wd.emph, [emphRgb ?? hlRgb ?? textRgb])).words;
@@ -742,7 +746,8 @@ export async function analyseReference(
       if (built && built.chars.length >= 12) {
         const def = await saveCustomFont({ family, data: built.data, weight: 400, italic: false, category: findFont(topE.family)?.category ?? 'display', createdAt: Date.now(), fallback: topE.family, chars: built.chars });
         const mine = await matchFont(emphTargets.slice(0, 5), { italic: null, guesses: [], pool: [def], shortlist: 4 });
-        if (mine[0] && mine[0].score > topE.score + 0.02 && mine[0].score >= 0.5) {
+        if (import.meta.env.DEV) console.log('EMPHCREATE', built.chars, mine[0]?.score, topE.family, topE.score, emphExact);
+        if (mine[0] && mine[0].score > topE.score + (emphExact ? 0.06 : 0.02) && mine[0].score >= 0.5) {
           emphasisFonts.unshift(mine[0]);
           topE = mine[0];
           createdEmph = family;
@@ -804,6 +809,33 @@ export async function analyseReference(
 
   // ---------- 4. Animação ----------
   onStep('motion');
+  if (import.meta.env.DEV) console.log('BLOCKS', JSON.stringify(blockCenters.map((b) => [b.n, round(b.top ?? 0, 3), round(b.y, 3), round(b.bot ?? 0, 3)])));
+  // Âncora vertical: com legendas de 1 e de 2+ linhas, vê o que fica fixo — o topo (o bloco
+  // cresce para baixo), o centro ou a base.
+  let anchorY: 'center' | 'top' | 'bottom' = 'center';
+  let anchorPos: number | null = null;
+  {
+    const bc = blockCenters.filter((b) => b.top !== undefined && b.bot !== undefined && b.n);
+    if (new Set(bc.map((b) => (b.n! >= 2 ? 2 : 1))).size >= 2) {
+      // Compara legendas de 1 linha com as de 2+: o que não se mexe é a âncora.
+      const one = bc.filter((b) => b.n === 1);
+      const many = bc.filter((b) => b.n! >= 2);
+      const d = (f: (b: (typeof bc)[number]) => number) => Math.abs(median(one.map(f)) - median(many.map(f)));
+      const dTop = d((b) => b.top!);
+      const dMid = d((b) => b.y);
+      const dBot = d((b) => b.bot!);
+      if (import.meta.env.DEV) console.log('ANCHOR', round(dTop, 4), round(dMid, 4), round(dBot, 4));
+      if (dMid > 0.006) {
+        if (dTop < dMid * 0.5 && dTop <= dBot) {
+          anchorY = 'top';
+          anchorPos = median(bc.map((b) => b.top!));
+        } else if (dBot < dMid * 0.5 && dBot < dTop) {
+          anchorY = 'bottom';
+          anchorPos = median(bc.map((b) => b.bot!));
+        }
+      }
+    }
+  }
   const centerY = blockCenters.length ? median(blockCenters.map((c) => c.y)) : (gem?.layout?.centerY ?? 0.7);
   const centerX = blockCenters.length ? median(blockCenters.map((c) => c.x)) : 0.5;
   const bandH = Math.max(fontSize * Math.max(2, emphasisScale) * 3, 0.12);
@@ -846,6 +878,22 @@ export async function analyseReference(
   const progressive = motion?.wordAnimation === 'reveal' || (vision.partialWords ?? false);
   const emphCount = obs.reduce((n, o) => n + o.lines.join(' ').split(/\s+/).filter((x) => x.includes('*')).length, 0);
   const totalWords = wordCounts.reduce((a, b) => a + b, 0);
+
+  // Entrelinha medida: distância entre as linhas de base de linhas seguidas (base ≈ mediana
+  // do fundo das palavras, já que a maioria não tem descendentes).
+  const pitches: number[] = [];
+  for (const o of obs) {
+    const ls = o.det?.lines ?? [];
+    for (let i = 1; i < ls.length; i++) {
+      const a = ls[i - 1].words;
+      const b = ls[i].words;
+      if (!a.length || !b.length || (emphasisScale > 1.15 && (a.some((w) => w.emph) || b.some((w) => w.emph)))) continue;
+      const pitch = median(b.map((w) => w.box.y1)) - median(a.map((w) => w.box.y1));
+      if (pitch > 0) pitches.push(pitch / fontPx0);
+    }
+  }
+  const measuredLH = pitches.length ? clamp(median(pitches), 0.85, 2.2) : null;
+  if (import.meta.env.DEV) console.log('LINEHEIGHT', JSON.stringify(pitches.map((x) => round(x, 2))));
 
   // Sombra "dura" (cópia da letra deslocada, sem desfoque, muitas vezes colorida): procura o
   // deslocamento em que, ao lado das letras, aparece sempre a mesma cor.
@@ -891,11 +939,12 @@ export async function analyseReference(
     emphasisLetterSpacing: topE?.letterSpacing ?? 0,
     emphasisEvery: emphCount ? clamp(Math.round(totalWords / emphCount), 2, 8) : 3,
     textAlign: align,
-    lineHeight: maxLines > 1 && hasEmphasis ? 1.3 : 1.12,
+    lineHeight: round(measuredLH ?? (maxLines > 1 && hasEmphasis ? 1.3 : 1.12), 3),
     maxWords,
     maxLines,
     maxWidth: round(clamp(maxLineFrac + 0.08, 0.45, 0.92), 3),
-    positionY: round(clamp(centerY, 0.08, 0.92), 3),
+    positionY: round(clamp(anchorPos ?? centerY, 0.05, 0.95), 3),
+    anchorY,
     positionX: round(clamp(centerX, 0.2, 0.8), 3),
     pageAnimation: gPage ?? (progressive ? 'none' : (motion?.pageAnimation ?? 'pop')),
     wordAnimation: gWord ?? (maxWords > 1 && progressive ? (motion?.wordAnimation === 'reveal' && !vision.partialWords ? 'reveal' : 'fade') : 'none'),

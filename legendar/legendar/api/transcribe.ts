@@ -1,4 +1,5 @@
 import { errorResponse, forwardGroqError, GROQ_BASE, groqKey, json, STT_MODEL } from './_lib/groq.js';
+import { foreignOrigin } from './_lib/groq.js';
 
 // A Vercel limita o corpo do pedido a ~4.5 MB. O cliente comprime o áudio (Opus mono)
 // e divide-o em partes, por isso cada pedido fica bem abaixo disso.
@@ -19,6 +20,8 @@ interface GroqVerbose {
 }
 
 export async function POST(request: Request): Promise<Response> {
+  const blocked = foreignOrigin(request);
+  if (blocked) return blocked;
   const key = groqKey();
   if (!key) return errorResponse('no_cloud', 'O motor na nuvem não está configurado (falta GROQ_API_KEY).', 501);
 

@@ -8,6 +8,7 @@
  */
 import { colorDist, kmeans, luminance, saturation, type RGB } from './colors';
 import { ocrImage, type OcrWord } from './ocr';
+import { readLine } from './ppocr';
 import { components, type Box, type Component, type Img } from './raster';
 
 export interface DetectedWord {
@@ -15,6 +16,8 @@ export interface DetectedWord {
   text: string;
   emph: boolean;
   colorIdx: number;
+  /** fração dos píxeis da palavra com essa cor */
+  colorShare?: number;
   /** texto fiável (OCR muito confiante ou confirmado pelo áudio) — só estes servem para a fonte */
   sure: boolean;
 }
@@ -474,6 +477,67 @@ export function thinTextMask(img: Img, box: Box, colors: RGB[] = [[255, 255, 255
   return { mask, w, h };
 }
 
+/**
+ * Divide a linha em palavras usando as posições aproximadas dadas pelo OCR: para cada
+ * fronteira entre palavras escolhe o espaço vazio (coluna sem tinta) mais próximo.
+ */
+function splitByHints(mask: Uint8Array, W: number, line: Box, hints: [number, number][], lh: number): Box[] | null {
+  const n = hints.length;
+  const tight = (x0: number, x1: number): Box | null => {
+    let a = Infinity, b = -1, c = Infinity, d = -1;
+    for (let y = line.y0; y < line.y1; y++)
+      for (let x = Math.max(line.x0, Math.floor(x0)); x < Math.min(line.x1, Math.ceil(x1)); x++)
+        if (mask[y * W + x]) { if (x < a) a = x; if (x > b) b = x; if (y < c) c = y; if (y > d) d = y; }
+    return b >= a ? { x0: a, y0: c, x1: b + 1, y1: d + 1 } : null;
+  };
+  if (n === 1) {
+    const b = tight(line.x0, line.x1);
+    return b ? [b] : null;
+  }
+  const gaps: { x0: number; x1: number }[] = [];
+  let x = line.x0;
+  while (x < line.x1) {
+    let empty = true;
+    for (let y = line.y0; y < line.y1 && empty; y++) if (mask[y * W + x]) empty = false;
+    if (empty) {
+      const g0 = x;
+      for (;;) {
+        x++;
+        if (x >= line.x1) break;
+        let e = true;
+        for (let y = line.y0; y < line.y1 && e; y++) if (mask[y * W + x]) e = false;
+        if (!e) break;
+      }
+      gaps.push({ x0: g0, x1: x });
+    } else x++;
+  }
+  const cuts: number[] = [];
+  const used = new Set<number>();
+  for (let i = 0; i < n - 1; i++) {
+    const want = (hints[i][1] + hints[i + 1][0]) / 2;
+    let best = -1;
+    let bd = Infinity;
+    gaps.forEach((g, k) => {
+      if (used.has(k)) return;
+      const c = (g.x0 + g.x1) / 2;
+      // Espaços maiores pesam mais (um espaço entre palavras é mais largo que entre letras).
+      const d = Math.abs(c - want) / (1 + (g.x1 - g.x0) / Math.max(2, lh * 0.15));
+      if (d < bd && (cuts.length === 0 || c > cuts[cuts.length - 1])) { bd = d; best = k; }
+    });
+    if (best < 0 || Math.abs((gaps[best].x0 + gaps[best].x1) / 2 - want) > lh * 1.6) return null;
+    used.add(best);
+    cuts.push((gaps[best].x0 + gaps[best].x1) / 2);
+  }
+  const out: Box[] = [];
+  const edges = [line.x0, ...cuts, line.x1];
+  for (let i = 0; i < n; i++) {
+    const b = tight(edges[i], edges[i + 1]);
+    if (!b) return null;
+    out.push(b);
+  }
+  return out;
+}
+
 /** Recorte da tinta (texto escuro sobre branco), ampliado, para o OCR. */
 function cropInk(ink: Uint8Array, W: number, r: Box, scale: number): OffscreenCanvas {
   const rw = r.x1 - r.x0;
@@ -709,9 +773,64 @@ export async function detectCaptions(
           const votes = new Array(colors.length).fill(0);
           for (let y = b.y0; y < b.y1; y++) for (let x = b.x0; x < b.x1; x++) if (mask[y * img.w + x]) votes[idx[y * img.w + x]]++;
           const text = o.text.replace(/^[^\p{L}\p{N}'’]+|[^\p{L}\p{N}'’.,!?]+$/gu, '');
-          return { box: b, text, emph: false, colorIdx: votes.indexOf(Math.max(...votes)), sure: o.conf >= 85 && text.replace(/[^\p{L}]/gu, '').length >= 2 };
+          return { box: b, text, emph: false, colorIdx: votes.indexOf(Math.max(...votes)), colorShare: Math.max(...votes) / Math.max(1, votes.reduce((a: number, b: number) => a + b, 0)), sure: o.conf >= 85 && text.replace(/[^\p{L}]/gu, '').length >= 2 };
         });
     });
+    // ---- Segunda leitura com o PaddleOCR (PP-OCRv5): lê letras estilizadas muito melhor ----
+    // Lê a linha inteira na imagem original; as caixas das palavras saem dos espaços vazios
+    // da máscara mais próximos das fronteiras que o modelo indica.
+    for (let li = 0; li < lines.length; li++) {
+      const l = lines[li];
+      const src = block[li];
+      const lh = l.box.y1 - l.box.y0;
+      const rb: Box = { x0: Math.max(0, l.box.x0 - lh * 0.5), y0: Math.max(0, l.box.y0 - lh * 0.3), x1: Math.min(img.w, l.box.x1 + lh * 0.5), y1: Math.min(img.h, l.box.y1 + lh * 0.3) };
+      let r: Awaited<ReturnType<typeof readLine>> = null;
+      try {
+        r = await readLine(img, rb);
+      } catch (e) {
+        if (import.meta.env.DEV) console.warn('PP-OCR indisponível', e);
+        break;
+      }
+      // Quase ilegível para o PaddleOCR: provavelmente não é legenda (objetos da cena).
+      if (!r || r.conf < 0.5) {
+        for (const w of l.words) w.sure = false;
+        continue;
+      }
+      if (r.conf < 0.7) continue;
+      const toks = r.words.filter((w) => /[\p{L}\p{N}]/u.test(w.text));
+      if (!toks.length) continue;
+      // O PaddleOCR às vezes cola palavras ("QUEQUERO"): se o Tesseract leu o mesmo texto com
+      // mais palavras, fica a divisão do Tesseract (confirmada pela segunda leitura).
+      {
+        const tj = norm(l.words.map((w) => w.text).join(''));
+        const pj = norm(toks.map((t) => t.text).join(''));
+        if (l.words.length > toks.length && tj.length >= 3 && dice(tj, pj) > 0.8) {
+          for (const w of l.words) if (/\p{L}/u.test(w.text)) w.sure = true;
+          continue;
+        }
+      }
+      const tesseractLetters = l.words.filter((w) => w.sure).reduce((n, w) => n + w.text.length, 0);
+      // Só substitui se a leitura nova for pelo menos tão completa como a do Tesseract.
+      if (toks.reduce((n, t) => n + t.text.length, 0) < tesseractLetters * 0.7) continue;
+      const boxes = splitByHints(mask, img.w, l.box, toks.map((t) => [rb.x0 + t.x0 * (rb.x1 - rb.x0), rb.x0 + t.x1 * (rb.x1 - rb.x0)]), lh);
+      if (!boxes) continue;
+      l.words = toks.map((t, i) => {
+        const b = boxes[i];
+        let x0 = b.x1, x1 = b.x0, y0 = b.y1, y1 = b.y0;
+        for (const c of src.comps) {
+          const cx = (c.box.x0 + c.box.x1) / 2;
+          if (cx >= b.x0 && cx <= b.x1) {
+            x0 = Math.min(x0, c.box.x0); x1 = Math.max(x1, c.box.x1);
+            y0 = Math.min(y0, c.box.y0); y1 = Math.max(y1, c.box.y1);
+          }
+        }
+        const wb: Box = y1 > y0 && x1 > x0 ? { x0, y0, x1, y1 } : b;
+        const votes = new Array(colors.length).fill(0);
+        for (let y = wb.y0; y < wb.y1; y++) for (let x = wb.x0; x < wb.x1; x++) if (mask[y * img.w + x]) votes[idx[y * img.w + x]]++;
+        const text = t.text.replace(/^[^\p{L}\p{N}'’]+|[^\p{L}\p{N}'’.,!?]+$/gu, '');
+        return { box: wb, text, emph: false, colorIdx: votes.indexOf(Math.max(...votes)), colorShare: Math.max(...votes) / Math.max(1, votes.reduce((a: number, b: number) => a + b, 0)), sure: t.conf >= 0.85 && /\p{L}/u.test(text) };
+      });
+    }
     // Corta cada linha às palavras lidas a sério (pedaços de fundo ao lado ficam de fora).
     for (const l of lines) {
       const real = l.words.filter((w) => w.sure || w.text.replace(/[^\p{L}\p{N}]/gu, '').length >= 2);
@@ -761,6 +880,7 @@ export async function detectCaptions(
     const base = percentile(letterH.filter((h) => h > 0), 0.3);
     // Palavras de 1–2 letras medem mal; o destaque por tamanho tem de ser claro.
     all.forEach((w, i) => (w.emph = all.length > 1 && w.text.replace(/[^\p{L}]/gu, '').length >= 3 && letterH[i] > base * 1.4));
+    all.forEach((w, i) => ((w as DetectedWord & { lh?: number }).lh = letterH[i]));
     if (all.length > 0 && all.every((w) => w.emph)) all.forEach((w) => (w.emph = false));
     all.forEach((w) => colorVotes[w.colorIdx]++);
 
@@ -780,6 +900,22 @@ export async function detectCaptions(
   }
   opts.onProgress?.(1);
 
+  // Palavras-chave por tamanho, com a referência de TODO o vídeo (numa legenda só com palavras
+  // grandes ou pequenas a referência local engana-se).
+  {
+    const ws = captions.flatMap((c) => c.lines.flatMap((l) => l.words)) as (DetectedWord & { lh?: number })[];
+    const hs = ws.map((w) => w.lh ?? 0).filter((h) => h > 0);
+    if (captions.length >= 3 && hs.length >= 8) {
+      const gBase = percentile(hs, 0.3);
+      for (const w of ws) w.emph = w.text.replace(/[^\p{L}]/gu, '').length >= 3 && (w.lh ?? 0) > gBase * 1.4;
+      for (const c of captions) {
+        const cw = c.lines.flatMap((l) => l.words);
+        if (cw.length > 0 && cw.every((w) => w.emph)) cw.forEach((w) => (w.emph = false));
+        c.marked = c.lines.map((l) => l.words.map((w) => (w.emph ? `*${w.text}*` : w.text)).join(' '));
+      }
+    }
+  }
+
   const mainColor = colorVotes.indexOf(Math.max(...colorVotes));
   // Uma cor que aparece numa única palavra por legenda é o destaque da palavra ativa.
   let highlightColor: RGB | null = null;
@@ -791,6 +927,29 @@ export async function detectCaptions(
       highlightColor = colors[c];
       highlightIdx = c;
       for (const cp of captions) cp.highlighted = cp.lines.flatMap((l) => l.words).find((w) => w.colorIdx === c)?.text ?? null;
+    }
+  }
+  // Senão: uma segunda cor usada numa minoria das palavras de muitas legendas = palavras-chave coloridas.
+  const goodCaps = captions.filter((cp) => {
+    const ws = cp.lines.flatMap((l) => l.words);
+    return ws.length && ws.filter((w) => w.sure).length / ws.length >= 0.5;
+  });
+  if (highlightIdx < 0 && goodCaps.length >= 2) {
+    let best = -1;
+    let bestN = 0;
+    for (let c = 0; c < colors.length; c++) {
+      if (c === mainColor) continue;
+      let n = 0;
+      for (const cp of goodCaps) {
+        const ws = cp.lines.flatMap((l) => l.words).filter((w) => w.text.replace(/[^\p{L}]/gu, '').length >= 2);
+        const k = ws.filter((w) => w.colorIdx === c && (w.colorShare ?? 1) >= 0.7).length;
+        if (k >= 1 && k <= Math.max(1, Math.ceil(ws.length * 0.6)) && k < ws.length) n++;
+      }
+      if (n > bestN) { bestN = n; best = c; }
+    }
+    if (best >= 0 && bestN >= Math.max(2, goodCaps.length * 0.2)) {
+      highlightColor = colors[best];
+      highlightIdx = best;
     }
   }
   // Em maiúsculas quase todas as palavras têm a altura-x igual à altura total; em minúsculas,

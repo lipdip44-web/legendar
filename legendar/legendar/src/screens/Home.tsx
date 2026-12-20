@@ -83,8 +83,8 @@ export function Home({ onSettings }: { onSettings: () => void }) {
         </div>
 
         <div className="sep" />
-        <button className="navitem" onClick={onSettings}>
-          <IconSettings size={17} /> Definições
+        <button className="navitem" onClick={onSettings} aria-label="Definições">
+          <IconSettings size={17} /> <span className="nav-lbl">Definições</span>
         </button>
       </nav>
 

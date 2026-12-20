@@ -230,7 +230,9 @@ export function blockRect(page: CaptionPage, style: CaptionStyle, videoW: number
   const maxW = style.maxWidth * videoW;
   const w = Math.min(page.blockWidth, maxW);
   const h = page.blockHeight;
-  let cy = style.positionY * videoH;
+  // A posição pode referir-se ao centro, ao topo (o bloco cresce para baixo) ou à base.
+  const a = style.positionY * videoH;
+  let cy = style.anchorY === 'top' ? a + h / 2 : style.anchorY === 'bottom' ? a - h / 2 : a;
   cy = Math.min(Math.max(cy, margin + h / 2), videoH - margin - h / 2);
   let cx = style.positionX * videoW;
   cx = Math.min(Math.max(cx, w / 2 + videoW * 0.02), videoW - w / 2 - videoW * 0.02);

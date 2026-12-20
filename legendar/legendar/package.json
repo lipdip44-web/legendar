@@ -61,6 +61,7 @@
     "mediabunny": "^1.66.8",
     "onnxruntime-web": "^1.31.0-dev.20260914-8d85527a0",
     "opentype.js": "^2.0.2",
+    "pdfmarkdown-ppocrv5-models": "^1.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tesseract.js": "^7.0.0",

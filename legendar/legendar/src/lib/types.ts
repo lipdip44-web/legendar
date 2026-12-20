@@ -87,6 +87,8 @@ export interface CaptionStyle {
   maxWidth: number;
   /** Centro vertical do bloco, 0 (topo) .. 1 (fundo) */
   positionY: number;
+  /** A que ponto do bloco se refere positionY: centro (por omissão), topo ou base */
+  anchorY?: 'center' | 'top' | 'bottom';
   /** Centro horizontal do bloco, 0 (esquerda) .. 1 (direita) */
   positionX: number;
 

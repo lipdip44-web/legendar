@@ -1039,6 +1039,10 @@ textarea.input {
   .side-brand {
     margin: 0 8px 0 4px;
   }
+  .sidenav .navitem {
+    flex: none;
+    white-space: nowrap;
+  }
   .home-main {
     overflow: visible;
   }
@@ -2189,4 +2193,21 @@ textarea.input {
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* Telemóveis estreitos: a barra de cima cabe toda (logótipo só com o ícone, itens compactos). */
+@media (max-width: 480px) {
+  .side-brand {
+    font-size: 0;
+    gap: 0;
+    margin: 0 4px 0 2px;
+  }
+  .sidenav .navitem {
+    gap: 6px;
+    padding: 0 9px;
+    font-size: 13px;
+  }
+  .sidenav .nav-lbl {
+    display: none;
+  }
 }

@@ -46,3 +46,21 @@ export function geminiKey(): string | null {
   const k = process.env.GEMINI_API_KEY;
   return k && k.trim() ? k.trim() : null;
 }
+
+/**
+ * Só aceita pedidos vindos do próprio site (o navegador envia sempre a origem nos POST).
+ * Não é uma barreira perfeita, mas impede outros sites de gastarem a quota grátis.
+ */
+export function foreignOrigin(request: Request): Response | null {
+  const origin = request.headers.get('origin');
+  if (!origin) return null;
+  let host = '';
+  try {
+    host = new URL(origin).host;
+  } catch {
+    return errorResponse('forbidden', 'Origem inválida.', 403);
+  }
+  const own = request.headers.get('x-forwarded-host') || request.headers.get('host') || '';
+  const ok = host === own || /^localhost(:\d+)?$/.test(host) || /^127\.0\.0\.1(:\d+)?$/.test(host) || /^legendar[\w-]*\.vercel\.app$/.test(host);
+  return ok ? null : errorResponse('forbidden', 'Pedido de outro site.', 403);
+}
