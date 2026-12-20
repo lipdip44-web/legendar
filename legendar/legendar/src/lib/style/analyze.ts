@@ -112,6 +112,127 @@ async function loadImg(dataUrl: string): Promise<Img> {
   return img;
 }
 
+/** Sombra dura: deslocamento (px) e cor que aparecem sempre junto às letras. */
+function detectHardShadow(obs: { img: Img; det?: DetectedCaption }[], textRgb: RGB): { dx: number; dy: number; color: RGB } | null {
+  const cands: { dx: number; dy: number; color: RGB; score: number }[] = [];
+  const withDet = obs.filter((o) => o.det).slice(0, 6);
+  if (!withDet.length) return null;
+  const sample = (dx: number, dy: number): RGB[] => {
+    const px: RGB[] = [];
+    for (const o of withDet) {
+      const { img } = o;
+      const m = o.det!.mask;
+      const b = o.det!.box;
+      for (let y = b.y0; y < b.y1; y++)
+        for (let x = b.x0; x < b.x1; x++) {
+          if (!m[y * img.w + x]) continue;
+          const xx = x + dx;
+          const yy = y + dy;
+          if (xx < 0 || yy < 0 || xx >= img.w || yy >= img.h || m[yy * img.w + xx]) continue;
+          const i = (yy * img.w + xx) * 4;
+          const p: RGB = [img.data[i], img.data[i + 1], img.data[i + 2]];
+          if (colorDist(p, textRgb) < 70) continue;
+          px.push(p);
+        }
+    }
+    return px;
+  };
+  const dominant = (px: RGB[]) => {
+    const ks = kmeans(px.length > 3000 ? px.filter((_, i) => i % Math.ceil(px.length / 3000) === 0) : px, 3).sort((a, b) => b.count - a.count);
+    const totalN = ks.reduce((a, k) => a + k.count, 0);
+    return { color: ks[0].color.map(Math.round) as RGB, frac: ks[0].count / totalN };
+  };
+  for (let dy = 0; dy <= 5; dy++)
+    for (let dx = -2; dx <= 5; dx++) {
+      if (dx * dx + dy * dy < 2) continue;
+      const px = sample(dx, dy);
+      if (px.length < 120) continue;
+      const d = dominant(px);
+      // Cor de sombra: mais escura que o texto e consistente.
+      if (luminance(d.color) > luminance(textRgb) - 50) continue;
+      cands.push({ dx, dy, color: d.color, score: d.frac * Math.min(1, px.length / 300) });
+    }
+  // Fundo: a mesma medição longe das letras. Se lá aparece a mesma cor, não é sombra.
+  const far = [...sample(0, 16), ...sample(16, 0), ...sample(-16, 0), ...sample(0, -16)];
+  const bg = far.length > 120 ? dominant(far) : null;
+  if (import.meta.env.DEV) console.log('SHADOWCANDS', withDet.length, JSON.stringify(cands.sort((a, b) => b.score - a.score).slice(0, 6)));
+  if (!cands.length) return null;
+  const top = Math.max(...cands.map((c) => c.score));
+  if (top < 0.6) return null;
+  const bestPre = cands.reduce((a, b) => (b.score > a.score ? b : a));
+  if (bg && colorDist(bg.color, bestPre.color) < 55 && bg.frac > top * 0.7) return null;
+  // Deslocamento: média dos que encaixam quase tão bem como o melhor.
+  const good = cands.filter((c) => c.score >= top * 0.95);
+  const bestC = cands.reduce((a, b) => (b.score > a.score ? b : a));
+  const best = { dx: good.reduce((a, c) => a + c.dx, 0) / good.length, dy: good.reduce((a, c) => a + c.dy, 0) / good.length, color: bestC.color };
+  // Cor mais pura: mediana dos píxeis próximos da média
+  return { dx: best.dx, dy: best.dy, color: best.color };
+}
+
+/**
+ * Recortes das palavras em ALTA resolução (o vídeo original, até 1440 px de largura), para
+ * desenhar a fonte criada com letras nítidas. As caixas vêm da análise a 720 px; a máscara é
+ * a cor exata do texto, só junto às letras já detetadas.
+ */
+async function hiResWords(
+  file: Blob,
+  items: { frameT: number; lowW: number; lowMask: Uint8Array; lowBox: Box; boxes: Box[]; texts: string[] }[],
+  colors: RGB[],
+  tol: number,
+): Promise<{ words: { mask: Uint8Array; w: number; box: Box; text: string }[]; scale: number } | null> {
+  if (!items.length) return null;
+  const input = openInput(file);
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    if (!track) return null;
+    const nativeW = await track.getDisplayWidth();
+    const W = Math.min(1440, nativeW);
+    const times = [...new Set(items.map((i) => i.frameT))].sort((a, b) => a - b);
+    const sink = new CanvasSink(track, { width: W });
+    const byT = new Map<number, Img>();
+    let k = 0;
+    for await (const c of sink.canvasesAtTimestamps(times)) {
+      const t = times[k++];
+      if (c) byT.set(t, toImg(c.canvas, c.canvas.width, c.canvas.height));
+    }
+    const out: { mask: Uint8Array; w: number; box: Box; text: string }[] = [];
+    let scale = 1;
+    for (const it of items) {
+      const img = byT.get(it.frameT);
+      if (!img) continue;
+      const sc = img.w / it.lowW;
+      scale = sc;
+      const lb = it.lowBox;
+      const lw = lb.x1 - lb.x0;
+      const lh = lb.y1 - lb.y0;
+      const near = dilate(it.lowMask, lw, lh, 1);
+      const hb = clampBox({ x0: Math.floor(lb.x0 * sc), y0: Math.floor(lb.y0 * sc), x1: Math.ceil(lb.x1 * sc), y1: Math.ceil(lb.y1 * sc) }, img.w, img.h);
+      const { mask: cm, w: hw, h: hh } = colorMask(img, hb, colors, tol);
+      for (let y = 0; y < hh; y++)
+        for (let x = 0; x < hw; x++) {
+          const lx = Math.min(lw - 1, Math.floor((x + hb.x0) / sc) - lb.x0);
+          const ly = Math.min(lh - 1, Math.floor((y + hb.y0) / sc) - lb.y0);
+          if (lx < 0 || ly < 0 || !near[ly * lw + lx]) cm[y * hw + x] = 0;
+        }
+      it.boxes.forEach((b, i) => {
+        const bx: Box = {
+          x0: Math.max(0, Math.floor(b.x0 * sc) - 1),
+          y0: Math.max(0, Math.floor(b.y0 * sc) - 1),
+          x1: Math.min(hw, Math.ceil(b.x1 * sc) + 1),
+          y1: Math.min(hh, Math.ceil(b.y1 * sc) + 1),
+        };
+        if (bx.x1 > bx.x0 && bx.y1 > bx.y0) out.push({ mask: cm, w: hw, box: bx, text: it.texts[i] });
+      });
+    }
+    return out.length ? { words: out, scale } : null;
+  } catch (e) {
+    console.warn('Sem recortes em alta resolução', e);
+    return null;
+  } finally {
+    input.dispose();
+  }
+}
+
 async function callVision(images: string[], frames: number): Promise<VisionAnalysis> {
   const res = await fetch('/api/vision', {
     method: 'POST',
@@ -336,6 +457,13 @@ export async function analyseReference(
       const h = o.box.y1 - o.box.y0;
       const crop = new Uint8Array(w * h);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) crop[y * w + x] = d.mask[(y + o.box.y0) * o.img.w + x + o.box.x0];
+      // Letras completas: a máscara da deteção (top-hat) perde às vezes junções finas ou o
+      // miolo de letras grossas; junta os píxeis da cor exata do texto colados às letras.
+      {
+        const near = dilate(crop, w, h, 2);
+        const { mask: cm } = colorMask(o.img, o.box, glyphColors, 72);
+        for (let i = 0; i < crop.length; i++) if (cm[i] && near[i]) crop[i] = 1;
+      }
       const rel = (b: Box): Box => ({ x0: b.x0 - o.box.x0, y0: b.y0 - o.box.y0, x1: b.x1 - o.box.x0, y1: b.y1 - o.box.y0 });
       const lineBoxes: Box[] = [];
       for (const ln of d.lines) {
@@ -514,7 +642,10 @@ export async function analyseReference(
   const mono = looksMonospace(pitchWords);
   if (mono) notes.push('As letras têm todas a mesma largura: procurei em fontes de máquina de escrever / monoespaçadas.');
   onStep('font');
-  if (import.meta.env.DEV) console.log('TARGETS', JSON.stringify(bestMain.map((t) => [t.text, t.box])));
+  if (import.meta.env.DEV) {
+    console.log('TARGETS', JSON.stringify(bestMain.map((t) => [t.text, t.box])));
+    (globalThis as unknown as { __tg?: unknown }).__tg = bestMain;
+  }
   const idMain = bestMain.length
     ? await identifyFont(bestMain, {
         italic: italicMain,
@@ -532,17 +663,34 @@ export async function analyseReference(
   let exactFont = isExactMatch(fonts);
   let createdFont: string | null = null;
 
+  // Palavras para desenhar uma fonte: em alta resolução, se possível.
+  const glyphWords = async (pick: (wd: { text: string; emph: boolean; sure?: boolean }) => boolean, colors: RGB[]) => {
+    const low = lineObs.flatMap((l) =>
+      l.wordBoxes ? l.words.map((wd, i) => ({ mask: l.mask, w: l.w, box: l.wordBoxes![i], text: wd.text, ok: pick(wd) })).filter((x) => x.ok && x.text) : [],
+    );
+    const items = lineObs
+      .filter((l) => l.wordBoxes && obs[l.obsIdx].det)
+      .map((l) => {
+        const o = obs[l.obsIdx];
+        const idx = l.words.map((wd, i) => (pick(wd) && wd.text ? i : -1)).filter((i) => i >= 0);
+        return { frameT: frames[o.frameIdx].t, lowW: o.img.w, lowMask: l.mask, lowBox: o.box, boxes: idx.map((i) => l.wordBoxes![i]), texts: idx.map((i) => l.words[i].text) };
+      })
+      .filter((x) => x.boxes.length);
+    const hi = await hiResWords(file, items, colors, 70);
+    if (import.meta.env.DEV) console.log('GLYPHWORDS', low.length, hi?.words.length, hi?.scale);
+    return hi && hi.words.length >= low.length * 0.8 ? { words: hi.words, scale: hi.scale } : { words: low, scale: 1 };
+  };
+
   // A fonte não existe no Google Fonts: cria-a a partir das letras do vídeo.
   if (!exactFont) {
     onStep('glyphs');
     try {
       say('Não encontrei esta fonte em nenhuma biblioteca: a criar uma fonte a partir das letras do vídeo…');
-      const words = lineObs.flatMap((l) =>
-        l.wordBoxes ? l.words.map((wd, i) => ({ mask: l.mask, w: l.w, box: l.wordBoxes![i], text: wd.text, ok: !!wd.sure && !wd.emph })).filter((x) => x.ok && x.text) : [],
-      );
+      const gw = await glyphWords((wd) => !!wd.sure && !wd.emph, [textRgb]);
+      const words = gw.words;
       const gapsPx = lineObs.flatMap((l) => (l.wordBoxes ? l.wordBoxes.slice(1).map((b, i) => b.x0 - l.wordBoxes![i].x1).filter((g) => g > 0) : []));
       const family = `${(opts.fontName || 'Fonte do vídeo').slice(0, 28)} (vídeo)`;
-      const built = await buildFontFromVideo(words, { family, mono, wordGapPx: gapsPx.length ? median(gapsPx) : undefined, onProgress: say });
+      const built = await buildFontFromVideo(words, { family, mono, wordGapPx: gapsPx.length ? median(gapsPx) * gw.scale : undefined, fallback: { family: top.family, weight: top.weight, italic: top.italic }, onProgress: say });
       if (built) {
         const def = await saveCustomFont({ family, data: built.data, weight: 400, italic: false, category: findFont(top.family)?.category ?? 'display', createdAt: Date.now(), fallback: top.family, chars: built.chars });
         const mine = await matchFont(bestMain, { italic: null, guesses: [], pool: [def], shortlist: 4 });
@@ -588,11 +736,9 @@ export async function analyseReference(
   if (topE && !colorKeyword && emphTargets.length && !isExactMatch(emphasisFonts)) {
     try {
       say('Palavras-chave: fonte não encontrada, a criar uma a partir das letras do vídeo…');
-      const ewords = lineObs.flatMap((l) =>
-        l.wordBoxes ? l.words.map((wd, i) => ({ mask: l.mask, w: l.w, box: l.wordBoxes![i], text: wd.text, ok: !!wd.sure && !!wd.emph })).filter((x) => x.ok && x.text) : [],
-      );
+      const ewords = (await glyphWords((wd) => !!wd.sure && !!wd.emph, [emphRgb ?? hlRgb ?? textRgb])).words;
       const family = `${(opts.fontName || 'Fonte do vídeo').slice(0, 22)} destaque (vídeo)`;
-      const built = await buildFontFromVideo(ewords, { family, mono: false, onProgress: say });
+      const built = await buildFontFromVideo(ewords, { family, mono: false, fallback: { family: topE.family, weight: topE.weight, italic: topE.italic }, onProgress: say });
       if (built && built.chars.length >= 12) {
         const def = await saveCustomFont({ family, data: built.data, weight: 400, italic: false, category: findFont(topE.family)?.category ?? 'display', createdAt: Date.now(), fallback: topE.family, chars: built.chars });
         const mine = await matchFont(emphTargets.slice(0, 5), { italic: null, guesses: [], pool: [def], shortlist: 4 });
@@ -701,6 +847,12 @@ export async function analyseReference(
   const emphCount = obs.reduce((n, o) => n + o.lines.join(' ').split(/\s+/).filter((x) => x.includes('*')).length, 0);
   const totalWords = wordCounts.reduce((a, b) => a + b, 0);
 
+  // Sombra "dura" (cópia da letra deslocada, sem desfoque, muitas vezes colorida): procura o
+  // deslocamento em que, ao lado das letras, aparece sempre a mesma cor.
+  if (import.meta.env.DEV) console.log('STROKEW', strokeWidth);
+  const hard = strokeWidth === 0 ? detectHardShadow(obs, textRgb) : null;
+  if (import.meta.env.DEV) console.log('HARDSHADOW', JSON.stringify(hard));
+
   const style = normalizeStyle({
     id: '',
     name: '',
@@ -715,10 +867,14 @@ export async function analyseReference(
     upcomingColor: rgbToHex(textRgb),
     strokeWidth: round(strokeWidth, 3),
     strokeColor: rgbToHex(strokeRgb),
-    shadowOpacity: shadowPresent ? (vision.shadow?.soft === false ? 0.7 : 0.4) : 0,
-    shadowColor: rgbToHex(hexToRgb(vision.shadow?.color ?? '') ?? [0, 0, 0]),
-    shadowBlur: vision.shadow?.soft === false ? 0.05 : 0.4,
-    shadowOffsetY: vision.shadow?.soft === false ? 0.08 : 0.03,
+    ...(hard
+      ? { shadowOpacity: 1, shadowColor: rgbToHex(hard.color), shadowBlur: 0.02, shadowOffsetX: round(hard.dx / fontPx0, 3), shadowOffsetY: round(hard.dy / fontPx0, 3) }
+      : {
+          shadowOpacity: shadowPresent ? (vision.shadow?.soft === false ? 0.7 : 0.4) : 0,
+          shadowColor: rgbToHex(hexToRgb(vision.shadow?.color ?? '') ?? [0, 0, 0]),
+          shadowBlur: vision.shadow?.soft === false ? 0.05 : 0.4,
+          shadowOffsetY: vision.shadow?.soft === false ? 0.08 : 0.03,
+        }),
     highlightMode,
     highlightColor: hlRgb ? rgbToHex(hlRgb) : '#FFE500',
     highlightTextColor: boxTextRgb ? rgbToHex(boxTextRgb) : '#FFFFFF',

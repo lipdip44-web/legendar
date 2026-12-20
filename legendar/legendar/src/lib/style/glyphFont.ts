@@ -131,6 +131,59 @@ function fitGroups(gs: Group[], n: number, bw: number): Group[] | null {
   return g;
 }
 
+/** Caracteres feitos de várias partes (pontos, acentos, cedilha…). */
+const MULTI = /[ijàáâãäèéêëìíîïòóôõöùúûüçñÀ-ÖØ-Ýß!?¡¿;:%"'=÷…«»“”]/;
+
+/**
+ * Letra de uma só peça: fica só com a peça principal e o que estiver à mesma altura
+ * (tira pontos ou acentos de letras vizinhas que ficaram agarrados).
+ */
+function mainOnly(c: { bmp: Float32Array; w: number; h: number }, multi = false) {
+  const { bmp, w, h } = c;
+  const lab = new Int32Array(w * h).fill(-1);
+  const comps: { y0: number; y1: number; n: number; px: number[] }[] = [];
+  for (let s0 = 0; s0 < w * h; s0++) {
+    if (!bmp[s0] || lab[s0] >= 0) continue;
+    const id = comps.length;
+    const comp = { y0: h, y1: 0, n: 0, px: [] as number[] };
+    const st = [s0];
+    lab[s0] = id;
+    while (st.length) {
+      const j = st.pop()!;
+      const x = j % w;
+      const y = (j / w) | 0;
+      comp.px.push(j);
+      comp.n++;
+      if (y < comp.y0) comp.y0 = y;
+      if (y + 1 > comp.y1) comp.y1 = y + 1;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const k = ny * w + nx;
+          if (bmp[k] && lab[k] < 0) {
+            lab[k] = id;
+            st.push(k);
+          }
+        }
+    }
+    comps.push(comp);
+  }
+  if (comps.length <= 1) return c;
+  const main = comps.reduce((a, b) => (b.n > a.n ? b : a));
+  const minN = Math.max(3, main.n * 0.025); // pontinhos de ruído
+  const keep = comps.filter((k) => k === main || (k.n >= minN && (multi || Math.min(k.y1, main.y1) - Math.max(k.y0, main.y0) >= (k.y1 - k.y0) * 0.5)));
+  if (keep.length === comps.length) return c;
+  // Recorta de novo à volta das peças que ficam.
+  let x0 = w, x1 = 0, y0 = h, y1 = 0;
+  for (const k of keep) for (const j of k.px) { const x = j % w, y = (j / w) | 0; if (x < x0) x0 = x; if (x + 1 > x1) x1 = x + 1; if (y < y0) y0 = y; if (y + 1 > y1) y1 = y + 1; }
+  const nw = x1 - x0, nh = y1 - y0;
+  const out = new Float32Array(nw * nh);
+  for (const k of keep) for (const j of k.px) out[(((j / w) | 0) - y0) * nw + (j % w) - x0] = 1;
+  return { bmp: out, w: nw, h: nh, dy: y0 };
+}
+
 interface Sample {
   bmp: Float32Array;
   w: number;
@@ -300,11 +353,152 @@ function inside(pt: [number, number], poly: [number, number][]) {
   return c;
 }
 
+/** Desfoque 3×3 (núcleo 1-2-1), suaviza o "serrilhado" da máscara do vídeo. */
+function blur121(src: Float32Array, w: number, h: number, passes = 1): Float32Array {
+  let a = src;
+  for (let p = 0; p < passes; p++) {
+    const t = new Float32Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const l = a[y * w + Math.max(0, x - 1)];
+        const r = a[y * w + Math.min(w - 1, x + 1)];
+        t[y * w + x] = (l + 2 * a[y * w + x] + r) / 4;
+      }
+    const o = new Float32Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const u = t[Math.max(0, y - 1) * w + x];
+        const d = t[Math.min(h - 1, y + 1) * w + x];
+        o[y * w + x] = (u + 2 * t[y * w + x] + d) / 4;
+      }
+    a = o;
+  }
+  return a;
+}
+
+/** Suavização de Chaikin (laço fechado): tira os degraus dos píxeis. */
+function chaikin(p: [number, number][], it = 2): [number, number][] {
+  let pts = p;
+  for (let k = 0; k < it; k++) {
+    const out: [number, number][] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const [x0, y0] = pts[i];
+      const [x1, y1] = pts[(i + 1) % pts.length];
+      out.push([0.75 * x0 + 0.25 * x1, 0.75 * y0 + 0.25 * y1], [0.25 * x0 + 0.75 * x1, 0.25 * y0 + 0.75 * y1]);
+    }
+    pts = out;
+  }
+  return pts;
+}
+
+/** Bitmap (0..1) → laços vetoriais limpos, em píxeis do bitmap original. */
+/** Máximo/mínimo 3×3. */
+export function morph3(src: Float32Array, w: number, h: number, max: boolean): Float32Array {
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let v = max ? 0 : 1;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx;
+          const yy = y + dy;
+          const q = xx < 0 || yy < 0 || xx >= w || yy >= h ? 0 : src[yy * w + xx];
+          v = max ? Math.max(v, q) : Math.min(v, q);
+        }
+      out[y * w + x] = v;
+    }
+  return out;
+}
+
+function vectorize(bmp: Float32Array, w: number, h: number, smooth: boolean): [number, number][][] {
+  const U = smooth ? 6 : 2;
+  let src: Float32Array = bmp;
+  if (smooth) {
+    // Tapa falhas de 1 px nas junções (píxel vazio entre dois cheios), sem fechar os olhos das letras.
+    src = Float32Array.from(bmp);
+    const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : bmp[y * w + x]);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        if (bmp[y * w + x] >= 0.5) continue;
+        const hz = Math.min(at(x - 1, y), at(x + 1, y));
+        const vt = Math.min(at(x, y - 1), at(x, y + 1));
+        const d1 = Math.min(at(x - 1, y - 1), at(x + 1, y + 1));
+        const d2 = Math.min(at(x + 1, y - 1), at(x - 1, y + 1));
+        const v = Math.max(hz, vt, d1, d2);
+        if (v >= 0.5) src[y * w + x] = Math.max(src[y * w + x], v * 0.9);
+      }
+    src = blur121(src, w, h, 1);
+  }
+  let big = resize(src, w, h, w * U, h * U);
+  if (smooth) big = blur121(big, w * U, h * U, 3);
+  const loops = contours(big, w * U, h * U).map((l) => (smooth ? simplify(chaikin(simplify(l, 0.6), 2), 0.8) : simplify(l, 0.5)));
+  const maxA = Math.max(0, ...loops.map((l) => Math.abs(area(l))));
+  return loops
+    .filter((l) => Math.abs(area(l)) > Math.max(U * U * 0.8, maxA * 0.02))
+    .map((l) => l.map(([x, y]) => [x / U, y / U] as [number, number]));
+}
+
+/** Junta laços a um caminho OpenType com a orientação certa (exteriores/buracos). */
+function addLoops(path: { moveTo(x: number, y: number): void; lineTo(x: number, y: number): void; close(): void }, loops: [number, number][][], map: (x: number, y: number) => [number, number]) {
+  const depth = loops.map((l, i) => loops.filter((o, j) => j !== i && Math.abs(area(o)) > Math.abs(area(l)) && inside(l[0], o)).length);
+  loops.forEach((l, i) => {
+    const outer = depth[i] % 2 === 0;
+    let pts = l;
+    if ((area(pts) > 0) !== outer) pts = pts.slice().reverse();
+    pts.forEach(([x, y], k) => {
+      const [fx, fy] = map(x, y);
+      if (k === 0) path.moveTo(Math.round(fx), Math.round(fy));
+      else path.lineTo(Math.round(fx), Math.round(fy));
+    });
+    path.close();
+  });
+}
+
+/** Letras e sinais que a fonte criada deve ter (as que não aparecem vêm da fonte de reserva). */
+const FULL_SET = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÉÊÍÓÔÕÚÇÑ.,;:!?¡¿\'"«»“”‘’-–—()[]%&@#/+*=$€'];
+const ACCENT_BASE: Record<string, string> = Object.fromEntries(
+  [...'áàâãäéèêëíìîïóòôõöúùûüñÁÀÂÃÉÊÍÓÔÕÚÑ'].map((c) => [c, c.normalize('NFD')[0]]),
+);
+
+interface Fallback {
+  family: string;
+  weight: number;
+  italic: boolean;
+}
+
+/** Desenha uma letra da fonte de reserva (já carregada no navegador) num bitmap. */
+function renderFallback(ch: string, fb: Fallback, size: number) {
+  const pad = Math.ceil(size * 0.6);
+  const c = new OffscreenCanvas(Math.ceil(size * 2.2) + pad * 2, Math.ceil(size * 2) + pad);
+  const x = c.getContext('2d', { willReadFrequently: true })!;
+  x.font = `${fb.italic ? 'italic ' : ''}${fb.weight} ${size}px "${fb.family}"`;
+  x.fillStyle = '#fff';
+  x.textBaseline = 'alphabetic';
+  const base = Math.round(size * 1.35);
+  x.fillText(ch, pad, base);
+  const adv = x.measureText(ch).width;
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  const bmp = new Float32Array(c.width * c.height);
+  for (let i = 0; i < bmp.length; i++) bmp[i] = d[i * 4 + 3] / 255;
+  return { bmp, w: c.width, h: c.height, pad, base, adv };
+}
+
+/** Altura da tinta de um carácter na fonte de reserva (px, a um dado tamanho). */
+function fbHeight(ch: string, fb: Fallback, size: number) {
+  const c = new OffscreenCanvas(8, 8).getContext('2d')!;
+  c.font = `${fb.italic ? 'italic ' : ''}${fb.weight} ${size}px "${fb.family}"`;
+  return c.measureText(ch).actualBoundingBoxAscent;
+}
+
 /**
  * Constrói a fonte. Devolve null se não houver letras suficientes para valer a pena.
- * capPx/xPx: alturas medidas no vídeo para a escala; pitch: avanço fixo se monoespaçada.
+ * As letras que não aparecem no vídeo são desenhadas com a fonte mais parecida, à mesma
+ * escala (altura x igual), e os acentos são postos sobre as letras do vídeo.
  */
-export async function buildFontFromVideo(words: WordSample[], opts: { family: string; mono: boolean; wordGapPx?: number; onProgress?: (msg: string) => void }): Promise<BuiltFont | null> {
+export async function buildFontFromVideo(
+  words: WordSample[],
+  opts: { family: string; mono: boolean; wordGapPx?: number; fallback?: Fallback; onProgress?: (msg: string) => void },
+): Promise<BuiltFont | null> {
   const samples = new Map<string, Sample[]>();
   const gaps: number[] = [];
   const pitches: number[] = [];
@@ -323,17 +517,18 @@ export async function buildFontFromVideo(words: WordSample[], opts: { family: st
     const base = bases.sort((a, b) => a - b)[Math.floor(bases.length / 2)];
     for (let i = 0; i < fit.length; i++) {
       const g = fit[i];
-      const c = cut(g, bw);
+      const c = mainOnly(cut(g, bw), MULTI.test(chars[i]));
       const list = samples.get(chars[i]) ?? [];
-      list.push({ ...c, above: base - g.y0 });
+      list.push({ bmp: c.bmp, w: c.w, h: c.h, above: base - g.y0 - ((c as { dy?: number }).dy ?? 0) });
       samples.set(chars[i], list);
       if (i > 0) {
         gaps.push(g.x0 - fit[i - 1].x1);
-        pitches.push(g.x0 - fit[i - 1].x0);
+        pitches.push((g.x0 + g.x1 - fit[i - 1].x0 - fit[i - 1].x1) / 2);
       }
     }
   }
   if (samples.size < 5) return null;
+  if (import.meta.env.DEV) (globalThis as unknown as { __gs?: unknown }).__gs = Object.fromEntries(samples);
   opts.onProgress?.(`A desenhar ${samples.size} letras a partir do vídeo…`);
 
   const med = (a: number[]) => {
@@ -343,50 +538,135 @@ export async function buildFontFromVideo(words: WordSample[], opts: { family: st
   // Escala: altura das maiúsculas/ascendentes vistas → 700 unidades.
   const tall = [...samples.entries()].filter(([c]) => TALLCAP.test(c)).flatMap(([, l]) => l.map((s) => s.above));
   const xs = [...samples.entries()].filter(([c]) => /[acemnorsuvwxz]/.test(c)).flatMap(([, l]) => l.map((s) => s.above));
-  const capPx = tall.length ? med(tall) : xs.length ? med(xs) / 0.68 : 20;
+  const xPx = xs.length ? med(xs) : 0;
+  const capPx = tall.length ? med(tall) : xPx ? xPx / 0.68 : 20;
   const unit = 700 / Math.max(4, capPx); // unidades por píxel
   const sb = Math.max(0, med(gaps)) / 2;
+  // Monoespaçada? (o passo entre letras quase não varia)
   const pitch = med(pitches);
+  const pm = pitches.length ? pitches.reduce((a, b) => a + b, 0) / pitches.length : 0;
+  const psd = pitches.length ? Math.sqrt(pitches.reduce((a, b) => a + (b - pm) ** 2, 0) / pitches.length) : 1;
+  const mono = opts.mono || (pitches.length >= 12 && pm > 0 && psd / pm < 0.1);
 
   const opentype = await import('opentype.js');
   const glyphs = [new opentype.Glyph({ name: '.notdef', unicode: 0, advanceWidth: 500, path: new opentype.Path() })];
-  const space = opts.mono ? pitch : opts.wordGapPx ? Math.max(opts.wordGapPx - 2 * sb, capPx * 0.25) : capPx * 0.35;
+  const space = mono ? pitch : opts.wordGapPx ? Math.max(opts.wordGapPx - 2 * sb, capPx * 0.25) : capPx * 0.35;
   glyphs.push(new opentype.Glyph({ name: 'space', unicode: 32, advanceWidth: Math.round(space * unit), path: new opentype.Path() }));
   let ascent = 0;
   let descent = 0;
-  const U = 6; // ampliação antes de vetorizar
-  for (const [ch, list] of samples) {
+
+  // Proporção (largura/altura) de cada letra na fonte de reserva, para apanhar recortes errados.
+  const fbAr = (ch: string): number | null => {
+    if (!opts.fallback) return null;
+    try {
+      const r = renderFallback(ch, opts.fallback, 80);
+      let x0 = r.w, x1 = -1, y0 = r.h, y1 = -1;
+      for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) if (r.bmp[y * r.w + x] > 0.5) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      return x1 >= x0 ? (x1 - x0 + 1) / (y1 - y0 + 1) : null;
+    } catch {
+      return null;
+    }
+  };
+  const iou = (a: Float32Array, b: Float32Array) => {
+    let i = 0, u = 0;
+    for (let k = 0; k < a.length; k++) {
+      const x = a[k] >= 0.5, y = b[k] >= 0.5;
+      if (x && y) i++;
+      if (x || y) u++;
+    }
+    return u ? i / u : 0;
+  };
+
+  // Letras do vídeo: média das amostras boas → bitmap limpo → contorno suave.
+  const made = new Map<string, { acc: Float32Array; W: number; H: number; above: number }>();
+  for (const [ch, all] of samples) {
+    // 1. Fora as amostras com proporção ou altura muito diferentes das outras (recortes errados).
+    let list = all;
+    if (list.length >= 3) {
+      const mAr = med(list.map((s) => s.w / s.h));
+      const mAb = med(list.map((s) => s.above));
+      list = list.filter((s) => Math.abs(Math.log(s.w / s.h / mAr)) < 0.22 && Math.abs(s.above - mAb) < capPx * 0.18);
+      if (!list.length) continue;
+    }
+    // 2. Comparada com a mesma letra na fonte de reserva: uma proporção muito diferente indica
+    //    letras coladas ou cortadas → usa a reserva.
+    const ar0 = med(list.map((s) => s.w / s.h));
+    const ref = fbAr(ch);
+    if (ref && Math.abs(Math.log(ar0 / ref)) > Math.log(1.55)) continue;
     const W = Math.round(med(list.map((s) => s.w)));
     const H = Math.round(med(list.map((s) => s.h)));
     const above = med(list.map((s) => s.above));
-    // Média das amostras (alinhadas pela caixa) → forma limpa.
-    const acc = new Float32Array(W * H);
-    for (const s of list) {
-      const r = resize(s.bmp, s.w, s.h, W, H);
-      for (let i = 0; i < r.length; i++) acc[i] += r[i] / list.length;
+    const rs = list.map((s) => resize(s.bmp, s.w, s.h, W, H));
+    const mean = (xs: Float32Array[]) => {
+      const a = new Float32Array(W * H);
+      for (const r of xs) for (let i = 0; i < r.length; i++) a[i] += r[i] / xs.length;
+      return a;
+    };
+    let acc = mean(rs);
+    // 3. Fora as amostras que não se parecem com a média (palavra mal lida).
+    if (rs.length >= 3) {
+      const good = rs.filter((r) => iou(r, acc) >= 0.55);
+      if (good.length >= Math.ceil(rs.length / 2)) acc = mean(good);
     }
-    const big = resize(acc, W, H, W * U, H * U);
-    const loops = contours(big, W * U, H * U).map((l) => simplify(l, 0.9));
+    made.set(ch, { acc, W, H, above });
     const path = new opentype.Path();
-    // Orientação: exteriores num sentido, buracos no outro (regra nonzero).
-    const depth = loops.map((l, i) => loops.filter((o, j) => j !== i && Math.abs(area(o)) > Math.abs(area(l)) && inside(l[0], o)).length);
-    loops.forEach((l, i) => {
-      const outer = depth[i] % 2 === 0;
-      let pts = l;
-      // em coordenadas de ecrã (y para baixo), área > 0 = sentido horário.
-      if ((area(pts) > 0) !== outer) pts = pts.slice().reverse();
-      pts.forEach(([x, y], k) => {
-        const fx = Math.round((x / U + sb) * unit);
-        const fy = Math.round((above - y / U) * unit);
-        if (k === 0) path.moveTo(fx, fy);
-        else path.lineTo(fx, fy);
-      });
-      path.close();
-    });
+    const left = mono ? (pitch - W) / 2 : sb;
+    addLoops(path, vectorize(acc, W, H, true), (x, y) => [(x + left) * unit, (above - y) * unit]);
     ascent = Math.max(ascent, above * unit);
     descent = Math.max(descent, (H - above) * unit);
-    const adv = opts.mono ? pitch : W + 2 * sb;
+    const adv = mono ? pitch : W + 2 * sb;
     glyphs.push(new opentype.Glyph({ name: `u${ch.codePointAt(0)!.toString(16)}`, unicode: ch.codePointAt(0)!, advanceWidth: Math.round(adv * unit), path }));
+  }
+
+  // Letras que faltam: da fonte mais parecida, à escala do vídeo (mesma altura x / maiúscula).
+  let synth = 0;
+  const fb = opts.fallback;
+  if (fb) {
+    try {
+      const S = 160;
+      const fbX = fbHeight('x', fb, S);
+      const fbCap = fbHeight('H', fb, S);
+      // px do vídeo por px da reserva
+      const k = xPx && fbX ? xPx / fbX : capPx / Math.max(1, fbCap);
+      const fbPitch = mono ? pitch : 0;
+      for (const ch of FULL_SET) {
+        if (made.has(ch)) continue;
+        const r = renderFallback(ch, fb, S);
+        let loops = vectorize(r.bmp, r.w, r.h, false);
+        if (!loops.length) continue;
+        const path = new opentype.Path();
+        const baseCh = ACCENT_BASE[ch];
+        const vid = baseCh ? made.get(baseCh) : undefined;
+        if (vid) {
+          // Acento da reserva + letra do vídeo.
+          const rb = renderFallback(baseCh, fb, S);
+          let topBase = rb.h;
+          for (let y = 0; y < rb.h && topBase === rb.h; y++) for (let x = 0; x < rb.w; x++) if (rb.bmp[y * rb.w + x] > 0.5) { topBase = y; break; }
+          loops = loops.filter((l) => Math.max(...l.map((p) => p[1])) < topBase - 1);
+          // Centro horizontal: alinha o acento ao centro da letra do vídeo.
+          let minX = Infinity, maxX = -Infinity;
+          for (let y = 0; y < rb.h; y++) for (let x = 0; x < rb.w; x++) if (rb.bmp[y * rb.w + x] > 0.5) { if (x < minX) minX = x; if (x > maxX) maxX = x; }
+          const fbCenter = (minX + maxX) / 2;
+          const vLeft = mono ? (pitch - vid.W) / 2 : sb;
+          const vidCenter = vid.W / 2 + vLeft;
+          const vidTop = vid.above;
+          const fbTop = (r.base - topBase) * k;
+          addLoops(path, vectorize(vid.acc, vid.W, vid.H, true), (x, y) => [(x + vLeft) * unit, (vid.above - y) * unit]);
+          addLoops(path, loops, (x, y) => [((x - fbCenter) * k + vidCenter) * unit, ((r.base - y) * k - fbTop + vidTop) * unit]);
+          const adv = mono ? pitch : vid.W + 2 * sb;
+          glyphs.push(new opentype.Glyph({ name: `u${ch.codePointAt(0)!.toString(16)}`, unicode: ch.codePointAt(0)!, advanceWidth: Math.round(adv * unit), path }));
+        } else {
+          const offX = mono ? (pitch - r.adv * k) / 2 : 0;
+          addLoops(path, loops, (x, y) => [((x - r.pad) * k + offX) * unit, (r.base - y) * k * unit]);
+          const adv = mono ? fbPitch : r.adv * k;
+          glyphs.push(new opentype.Glyph({ name: `u${ch.codePointAt(0)!.toString(16)}`, unicode: ch.codePointAt(0)!, advanceWidth: Math.round(adv * unit), path }));
+        }
+        synth++;
+        if (synth % 20 === 0) await new Promise((res) => setTimeout(res, 0));
+      }
+    } catch (e) {
+      console.warn('Sem letras de reserva', e);
+    }
   }
   // O nome PostScript (dentro do CFF) só pode ter letras ASCII, sem espaços: senão o navegador recusa a fonte.
   const ps = `LegendarVideo${Math.random().toString(36).slice(2, 8)}`;

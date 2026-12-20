@@ -156,7 +156,11 @@ export async function matchFont(targets: MatchTarget[], opts: MatchOpts): Promis
   for (const { def, weight, italic } of shortlist) {
     if (++n % 12 === 0) await new Promise((r) => setTimeout(r, 0)); // não bloquear a página
     let best = { score: -1, ink: 0, ls: 0, inks: [] as number[], parts: [] as number[] };
-    for (const ls of SPACINGS) {
+    // Espaçamento que faz a largura bater certo com o vídeo (muitas legendas apertam ou
+    // alargam as letras): mediana sobre os alvos.
+    const fitLs = fitSpacing(ctx, prepared, def.family, weight, italic);
+    const spacings = fitLs !== null && SPACINGS.every((x) => Math.abs(x - fitLs) > 0.012) ? [...SPACINGS, fitLs] : SPACINGS;
+    for (const ls of spacings) {
       let ink = 0;
       const inks: number[] = [];
       const parts: number[] = [];
@@ -243,6 +247,26 @@ function shapeScore(tBlur: Float32Array, tFill: number, cand: Float32Array, w: n
   // Espessura: penalização suave (para escolher o peso certo sem esconder a forma).
   const weightPen = Math.exp(-0.6 * Math.abs(Math.log(Math.max(0.01, cFill) / Math.max(0.01, tFill))));
   return best * weightPen;
+}
+
+/** Espaçamento entre letras (em em) que iguala a proporção largura/altura de cada alvo. */
+function fitSpacing(ctx: OffscreenCanvasRenderingContext2D, ts: { text: string; ar: number }[], family: string, weight: number, italic: boolean): number | null {
+  ctx.font = fontString(family, weight, 100, italic);
+  setLs(ctx, 0);
+  const vals: number[] = [];
+  for (const t of ts) {
+    const n = [...t.text].length;
+    if (n < 4) continue;
+    const m = ctx.measureText(t.text);
+    const inkH = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+    const inkW = m.actualBoundingBoxRight + m.actualBoundingBoxLeft;
+    if (inkH <= 0) continue;
+    vals.push((t.ar * inkH - inkW) / (n - 1) / 100);
+  }
+  if (!vals.length) return null;
+  vals.sort((a, b) => a - b);
+  const v = vals[Math.floor(vals.length / 2)];
+  return Math.max(-0.1, Math.min(0.15, Math.round(v * 1000) / 1000));
 }
 
 function setLs(ctx: OffscreenCanvasRenderingContext2D, em: number) {

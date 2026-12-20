@@ -54,22 +54,43 @@ export interface TimedWord {
 /** Tamanhos da janela do top-hat (pixels a 720 de largura): texto normal e texto muito grosso. */
 const TOPHAT_K = [15, 29];
 
-/** Cores candidatas a texto: branco sempre; mais as cores vivas que aparecem em vários frames. */
+/**
+ * Cores candidatas a texto: branco sempre; mais as cores vivas que aparecem em traços finos
+ * e contrastados (letras), em vários frames. Zonas grandes da mesma cor (cenouras, paredes,
+ * pão) quase não contam, porque não são "finas".
+ */
 export function textColorCandidates(imgs: Img[], band?: [number, number]): RGB[] {
   const vivid: RGB[] = [];
   const [b0, b1] = band ?? [0.1, 0.92];
   for (const img of imgs) {
-    const step = Math.max(1, Math.floor((img.w * img.h * (b1 - b0)) / 60000));
-    const start = Math.floor(b0 * img.h) * img.w;
-    const end = Math.ceil(b1 * img.h) * img.w;
-    for (let i = start; i < end; i += step) {
-      const p: RGB = [img.data[i * 4], img.data[i * 4 + 1], img.data[i * 4 + 2]];
-      if (Math.max(...p) > 190 && saturation(p) > 0.66) vivid.push(p);
-    }
+    const f = Math.max(1, Math.round(img.w / 360));
+    const sw = Math.floor(img.w / f);
+    const y0 = Math.floor((b0 * img.h) / f);
+    const y1 = Math.ceil((b1 * img.h) / f);
+    const sh = Math.max(1, y1 - y0);
+    const V = new Uint8Array(sw * sh);
+    for (let y = 0; y < sh; y++)
+      for (let x = 0; x < sw; x++) {
+        const i = ((y + y0) * f * img.w + x * f) * 4;
+        V[y * sw + x] = Math.max(img.data[i], img.data[i + 1], img.data[i + 2]);
+      }
+    const opened = slide(slide(V, sw, sh, 7, false), sw, sh, 7, true);
+    for (let y = 0; y < sh; y++)
+      for (let x = 0; x < sw; x++) {
+        const q = y * sw + x;
+        if (V[q] - opened[q] < 35) continue;
+        const i = ((y + y0) * f * img.w + x * f) * 4;
+        const p: RGB = [img.data[i], img.data[i + 1], img.data[i + 2]];
+        if (Math.max(...p) > 190 && saturation(p) > 0.45) vivid.push(p);
+      }
   }
   const out: RGB[] = [[255, 255, 255]];
-  if (vivid.length > imgs.length * (band ? 25 : 120)) {
-    for (const c of kmeans(vivid, 3).slice(0, 2)) if (c.count > vivid.length * 0.25 && Math.max(...c.color) > 185 && saturation(c.color) > 0.62) out.push(c.color.map(Math.round) as RGB);
+  if (vivid.length > imgs.length * (band ? 25 : 60)) {
+    for (const c of kmeans(vivid, 4)) {
+      if (out.length >= 4) break;
+      const col = c.color.map(Math.round) as RGB;
+      if (c.count > vivid.length * 0.12 && Math.max(...col) > 185 && saturation(col) > 0.45 && !out.some((o) => colorDist(o, col) < 40)) out.push(col);
+    }
   }
   return out;
 }
