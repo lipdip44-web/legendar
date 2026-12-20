@@ -313,7 +313,7 @@ export async function analyseReference(
     });
     if (!det.captions.length) throw new MediaError('Não encontrei texto na zona marcada. Desenha a caixa um pouco maior, à volta da legenda.');
   } else {
-    det = await detectCaptions(all, { frameIdx: pickIndices(frames.length, Math.min(frames.length, 8)), transcript: (await transcriptP) ?? undefined });
+    det = await detectCaptions(all, { frameIdx: pickIndices(frames.length, Math.min(frames.length, 16)), transcript: (await transcriptP) ?? undefined });
   }
 
   // 1b. Gemini (grátis): vê o vídeo e os recortes nítidos das legendas → texto exato, fontes, animação.
@@ -632,7 +632,7 @@ export async function analyseReference(
     .slice()
     .sort((a, b) => b.text.length - a.text.length)
     .filter((t) => (seenText.has(t.text.toLowerCase()) ? false : (seenText.add(t.text.toLowerCase()), true)))
-    .slice(0, 6);
+    .slice(0, 8);
   // Fonte monoespaçada? (mesma largura por letra em todas as palavras com texto conhecido)
   const pitchWords = lineObs.flatMap((l) =>
     l.wordBoxes

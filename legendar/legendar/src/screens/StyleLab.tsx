@@ -38,13 +38,11 @@ export function StyleLab() {
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [style, setStyle] = useState<CaptionStyle | null>(null);
   const [name, setName] = useState('');
-  const [usedManual, setUsedManual] = useState(false);
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   const transcriptRef = useRef<Promise<TimedWord[] | null> | null>(null);
   const cloudRef = useRef(false);
-  const geminiRef = useRef(false);
   const [progress, setProgress] = useState<{ msg: string; frac?: number } | null>(null);
   const t0 = useRef(0);
   const [now, setNow] = useState(Date.now());
@@ -64,11 +62,10 @@ export function StyleLab() {
     setFile(f);
     setPhase({ kind: 'loading' });
     try {
-      const pv = await sampleFrames(f, 10);
+      const pv = await sampleFrames(f, 24);
       setPreview(pv);
-      const { cloud, gemini } = await cloudHealth();
+      const { cloud } = await cloudHealth();
       cloudRef.current = cloud;
-      geminiRef.current = !!gemini;
       // A transcrição do áudio corrige o texto lido nas legendas (o que se diz é o que está escrito).
       transcriptRef.current = cloud
         ? transcribe(f, pv.duration, { engine: 'cloud', language: 'auto', localModel: 'base', emphasis: false }, () => undefined)
@@ -82,14 +79,15 @@ export function StyleLab() {
   };
 
   const analyse = async (f: File, pv: { frames: AnalysisFrame[]; duration: number }, manual: ManualHint | null) => {
-    setUsedManual(!!manual);
     setPhase({ kind: 'analyzing', step: 'detect' });
     setProgress(null);
     t0.current = Date.now();
     try {
       const r = await analyseReference(f, pv, manual, (step) => setPhase({ kind: 'analyzing', step }), {
-        cloud: cloudRef.current,
-        gemini: geminiRef.current,
+        // Sem IA de visão: tudo é medido nos píxeis (a IA inventava cores, tamanhos e fontes).
+        // O áudio (transcrição) continua a ajudar a ler o texto.
+        cloud: false,
+        gemini: false,
         deep: true,
         fontName: f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim(),
         transcript: transcriptRef.current ?? undefined,
@@ -185,7 +183,7 @@ export function StyleLab() {
                   <b>Medições exatas</b>cores, tamanho, posição e palavras-chave ao píxel
                 </div>
                 <div>
-                  <b>Animação</b>a IA vê o vídeo: pop, fade, palavra a palavra…
+                  <b>Animação</b>medida fotograma a fotograma: pop, fade, palavra a palavra…
                 </div>
               </div>
             </div>
@@ -204,7 +202,7 @@ export function StyleLab() {
               <Steps
                 steps={[
                   { key: 'loading', label: 'A ler o vídeo' },
-                  ...STEPS_AUTO.filter((x) => (x.key !== 'ai' || geminiRef.current) && (x.key !== 'vision' || (!geminiRef.current && cloudRef.current && !usedManual)) && x.key !== 'glyphs'),
+                  ...STEPS_AUTO.filter((x) => x.key !== 'ai' && x.key !== 'vision' && x.key !== 'glyphs'),
                 ]}
                 current={phase.kind === 'loading' ? 'loading' : phase.step === 'glyphs' ? 'font' : phase.step}
               />
