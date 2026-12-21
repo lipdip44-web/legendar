@@ -82,3 +82,7 @@ src/screens/          Início, editor, copiar estilo, exportação, definições
 ```
 
 As 31 fontes (Inter Tight, Montserrat, Poppins, Anton, Instrument Serif, Playfair Display, etc., com itálicos) são servidas pelo próprio site (`npm run fonts` copia-as de `@fontsource`). Para adicionar uma fonte: instala `@fontsource/nome` e acrescenta-a a `src/lib/captions/fontCatalog.ts`. Entra logo também na identificação automática.
+
+## Línguas
+
+Português, English, Español, Français, Italiano, Deutsch e Dansk (dinamarquês).
