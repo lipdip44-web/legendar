@@ -6,4 +6,5 @@ export const LANGS = [
   { value: 'fr', label: 'Français' },
   { value: 'it', label: 'Italiano' },
   { value: 'de', label: 'Deutsch' },
+  { value: 'da', label: 'Dansk' },
 ];

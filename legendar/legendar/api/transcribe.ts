@@ -4,7 +4,7 @@ import { foreignOrigin } from './_lib/groq.js';
 // A Vercel limita o corpo do pedido a ~4.5 MB. O cliente comprime o áudio (Opus mono)
 // e divide-o em partes, por isso cada pedido fica bem abaixo disso.
 const MAX_BYTES = 4_400_000;
-const LANGS = new Set(['pt', 'en', 'es', 'fr', 'it', 'de']);
+const LANGS = new Set(['pt', 'en', 'es', 'fr', 'it', 'de', 'da']);
 
 interface GroqWord {
   word: string;

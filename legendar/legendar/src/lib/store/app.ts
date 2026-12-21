@@ -20,7 +20,7 @@ function loadSettings(): Settings {
   const nav = (navigator.language || 'pt').slice(0, 2);
   const fallback: Settings = {
     engine: 'cloud',
-    language: ['pt', 'en', 'es'].includes(nav) ? nav : 'pt',
+    language: ['pt', 'en', 'es', 'fr', 'it', 'de', 'da'].includes(nav) ? nav : 'pt',
     localModel: 'base',
     exportQuality: '1080',
   };
