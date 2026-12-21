@@ -2,7 +2,7 @@ import type { CaptionStyle, Word } from '../types';
 import { endsClause, endsSentence } from './text';
 
 /**
- * Palavras funcionais (PT/EN/ES/FR/IT) que nunca devem ser palavra-chave.
+ * Palavras funcionais (PT/EN/ES/FR/IT/DA) que nunca devem ser palavra-chave.
  * Uma palavra-chave boa é um substantivo, verbo forte ou adjetivo com significado visual.
  */
 const STOP = new Set(
@@ -17,7 +17,11 @@ const STOP = new Set(
   each every what which who whom whose when where why how can could will would shall should may might must let get got
   el la los las un una unos unas del al y o pero que si como cuando donde porque también ya muy más menos yo tú él ella
   nosotros ellos ellas mi tu su sus es son fue era ser estar está están tener tiene hay lo le les se me te nos esto eso
-  le les des du et ou mais que qui je tu il elle nous vous ils est sont il lo gli di da per con che non è`
+  le les des du et ou mais que qui je tu il elle nous vous ils est sont il lo gli di da per con che non è
+  og i at det en et den til er på med for af som de har jeg du han hun vi man ikke var der kan så om fra men min sin dig mig
+  sig os jer dem eller hvis når hvor hvad hvem hvordan hvorfor her nu også bare meget mere mest være blive bliver blev
+  have havde skal skulle vil ville må kunne ud op ind over under efter før ved mod uden alle hver nogle noget nogen dette
+  disse dens dets hans hendes deres vores jeres mit dit sit mine dine sine ja nej lige jo nok vel`
     .split(/\s+/)
     .filter(Boolean),
 );

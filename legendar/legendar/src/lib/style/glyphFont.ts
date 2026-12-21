@@ -455,9 +455,9 @@ function addLoops(path: { moveTo(x: number, y: number): void; lineTo(x: number, 
 }
 
 /** Letras e sinais que a fonte criada deve ter (as que não aparecem vêm da fonte de reserva). */
-const FULL_SET = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÉÊÍÓÔÕÚÇÑ.,;:!?¡¿\'"«»“”‘’-–—()[]%&@#/+*=$€'];
+const FULL_SET = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789áàâãäéèêëíìîïóòôõöúùûüçñæøåÁÀÂÃÉÊÍÓÔÕÚÇÑÆØÅ.,;:!?¡¿\'"«»“”‘’-–—()[]%&@#/+*=$€'];
 const ACCENT_BASE: Record<string, string> = Object.fromEntries(
-  [...'áàâãäéèêëíìîïóòôõöúùûüñÁÀÂÃÉÊÍÓÔÕÚÑ'].map((c) => [c, c.normalize('NFD')[0]]),
+  [...'áàâãäéèêëíìîïóòôõöúùûüñåÁÀÂÃÉÊÍÓÔÕÚÑÅ'].map((c) => [c, c.normalize('NFD')[0]]),
 );
 
 interface Fallback {
