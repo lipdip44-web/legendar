@@ -50,7 +50,11 @@ function vercelApiDev(): Plugin {
   };
 }
 
+/** Data da publicação e código da versão, mostrados em Definições. */
+const VERSION = `${new Intl.DateTimeFormat('pt-PT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Africa/Maputo' }).format(new Date())} · ${(process.env.VERCEL_GIT_COMMIT_SHA ?? 'local').slice(0, 7)}`;
+
 export default defineConfig({
+  define: { __APP_VERSION__: JSON.stringify(VERSION) },
   plugins: [react(), vercelApiDev()],
   server: { headers: isolationHeaders },
   preview: { headers: isolationHeaders },
