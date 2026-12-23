@@ -66,6 +66,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           O servidor ainda não tem a chave GROQ_API_KEY. Até lá, o site usa o motor local automaticamente.
         </div>
       )}
+      <p className="subtle" style={{ margin: '16px 0 0', fontSize: 12 }}>
+        Versão publicada em {__APP_VERSION__}
+      </p>
     </Modal>
   );
 }
