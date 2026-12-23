@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { CaptionStyle, Project } from '../types';
 import { DEFAULT_STYLE_ID, PRESETS } from '../captions/presets';
 import { projectsDb, stylesDb } from './db';
+import { isExpired, KEEP_DAYS } from '../projects';
 import type { Engine } from '../transcribe';
 import type { LocalModel } from '../../workers/whisper.worker';
 
@@ -67,8 +68,16 @@ export const useApp = create<AppState>((set, get) => ({
     set({ settings });
   },
   refresh: async () => {
-    const [userStyles, projects] = await Promise.all([stylesDb.list(), projectsDb.list()]);
-    set({ userStyles, projects });
+    const [userStyles, all] = await Promise.all([stylesDb.list(), projectsDb.list()]);
+    // Limpeza automática: projetos sem edições há 30 dias (nunca o que está aberto agora).
+    const sc = get().screen;
+    const open = sc.name === 'editor' ? sc.projectId : sc.name === 'style-lab' ? sc.returnTo : undefined;
+    const old = new Set(all.filter((p) => p.id !== open && isExpired(p)).map((p) => p.id));
+    set({ userStyles, projects: all.filter((p) => !old.has(p.id)) });
+    if (old.size) {
+      await projectsDb.removeMany([...old]).catch(() => undefined);
+      get().notify(old.size === 1 ? `1 vídeo com mais de ${KEEP_DAYS} dias foi apagado.` : `${old.size} vídeos com mais de ${KEEP_DAYS} dias foram apagados.`);
+    }
   },
   saveStyle: async (s) => {
     await stylesDb.put(s);

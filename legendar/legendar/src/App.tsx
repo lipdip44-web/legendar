@@ -27,9 +27,12 @@ export default function App() {
   const blocked = unsupportedReason();
 
   useEffect(() => {
-    void refresh();
     requestPersistence();
-  }, [refresh]);
+  }, []);
+  // Ao abrir o site e sempre que se volta ao início: lista atualizada e limpeza dos projetos antigos.
+  useEffect(() => {
+    if (screen.name === 'home') void refresh();
+  }, [screen.name, refresh]);
 
   return (
     <div className="app">

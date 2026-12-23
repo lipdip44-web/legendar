@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, useRef, useState } from 'react';
-import type { CaptionStyle, Project } from '../lib/types';
+import type { CaptionStyle } from '../lib/types';
 import { allStyles, findStyle, useApp } from '../lib/store/app';
-import { projectsDb } from '../lib/store/db';
+import { ProjectsTab } from '../components/ProjectsTab';
 import { StylePreview } from '../components/StylePreview';
 import {
   IconArrowRight,
@@ -27,13 +27,12 @@ const ACCEPT = 'video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,
 type Tab = 'estilos' | 'meus' | 'projetos';
 
 export function Home({ onSettings }: { onSettings: () => void }) {
-  const { userStyles, projects, defaultStyleId, setDefaultStyle, go, deleteStyle, refresh, settings, setSettings } = useApp();
+  const { userStyles, projects, defaultStyleId, setDefaultStyle, go, deleteStyle, settings, setSettings } = useApp();
   const [drag, setDrag] = useState(false);
   const [picked, setPicked] = useState<File | null>(null);
   const [running, setRunning] = useState<File | null>(null);
   const [tab, setTab] = useState<Tab>('estilos');
   const [confirmStyle, setConfirmStyle] = useState<CaptionStyle | null>(null);
-  const [confirmProject, setConfirmProject] = useState<Project | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const gallery = useRef<HTMLDivElement>(null);
   const styles = allStyles(userStyles);
@@ -221,28 +220,7 @@ export function Home({ onSettings }: { onSettings: () => void }) {
             </div>
           )}
 
-          {tab === 'projetos' &&
-            (projects.length === 0 ? (
-              <div className="empty">Ainda não há projetos. Adiciona o teu primeiro vídeo acima.</div>
-            ) : (
-              <div className="projects">
-                {projects.map((p) => (
-                  <div key={p.id} className="project">
-                    <button className="pthumb" style={{ border: 0, padding: 0 }} onClick={() => go({ name: 'editor', projectId: p.id })} aria-label={`Abrir ${p.name}`}>
-                      {p.thumbnail ? <img src={p.thumbnail} alt="" loading="lazy" /> : null}
-                      <span className="dur">{fmtDur(p.meta.duration)}</span>
-                    </button>
-                    <span className="menu">
-                      <button className="btn btn-sm icon-btn" aria-label={`Apagar ${p.name}`} onClick={() => setConfirmProject(p)}>
-                        <IconTrash size={13} />
-                      </button>
-                    </span>
-                    <span className="pname">{p.name}</span>
-                    <span className="pdate">{timeAgo(p.updatedAt)}</span>
-                  </div>
-                ))}
-              </div>
-            ))}
+          {tab === 'projetos' && <ProjectsTab projects={projects} />}
         </section>
       </main>
 
@@ -275,30 +253,6 @@ export function Home({ onSettings }: { onSettings: () => void }) {
           }
         />
       )}
-      {confirmProject && (
-        <Modal
-          title={`Apagar "${confirmProject.name}"?`}
-          description="O projeto e o vídeo guardado neste navegador são removidos. Não dá para desfazer."
-          onClose={() => setConfirmProject(null)}
-          actions={
-            <>
-              <button className="btn" onClick={() => setConfirmProject(null)}>
-                Cancelar
-              </button>
-              <button
-                className="btn btn-primary"
-                onClick={async () => {
-                  await projectsDb.remove(confirmProject.id);
-                  await refresh();
-                  setConfirmProject(null);
-                }}
-              >
-                Apagar
-              </button>
-            </>
-          }
-        />
-      )}
     </div>
   );
 }
@@ -313,11 +267,4 @@ function timeAgo(ts: number) {
   const d = Math.floor(h / 24);
   if (d < 30) return d === 1 ? 'ontem' : `há ${d} dias`;
   return new Date(ts).toLocaleDateString('pt-PT', { day: 'numeric', month: 'short' });
-}
-
-function fmtDur(s: number) {
-  const m = Math.floor(s / 60);
-  return `${m}:${Math.round(s - m * 60)
-    .toString()
-    .padStart(2, '0')}`;
 }

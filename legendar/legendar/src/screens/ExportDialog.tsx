@@ -1,3 +1,4 @@
+import { downloadOriginals } from '../lib/projects';
 import { useEffect, useRef, useState } from 'react';
 import type { CaptionStyle, Project } from '../lib/types';
 import { useApp } from '../lib/store/app';
@@ -94,6 +95,9 @@ export function ExportDialog({ file, project, style, onClose }: { file: Blob; pr
       onClose={onClose}
       actions={
         <>
+          <button className="btn" onClick={() => void downloadOriginals([project])} title="O ficheiro que enviaste, sem legendas e com a mesma qualidade">
+            Original sem legendas
+          </button>
           <button className="btn" onClick={srt}>
             Só legendas (.srt)
           </button>
