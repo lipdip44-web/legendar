@@ -22,9 +22,11 @@ export function NewProjectFlow({ file, onClose, skipConfirm = false }: { file: F
 
   useEffect(() => {
     cancelled.current = false;
-    cloudHealth().then((h) => setCloud(h.cloud));
+    let alive = true; // cada verificação só conta uma vez (senão criava dois projetos iguais)
+    cloudHealth().then((h) => alive && setCloud(h.cloud));
     probeVideo(file)
       .then((probe) => {
+        if (!alive) return;
         probeRef.current = probe;
         if (!probe.hasAudio) setPhase({ kind: 'error', message: 'Este vídeo não tem som, por isso não há nada para legendar.', code: 'no_audio' });
         else if (skipConfirm) {
@@ -33,8 +35,9 @@ export function NewProjectFlow({ file, onClose, skipConfirm = false }: { file: F
         }
         else setPhase({ kind: 'confirm', probe });
       })
-      .catch((e: Error) => setPhase({ kind: 'error', message: e.message, code: 'probe' }));
+      .catch((e: Error) => alive && setPhase({ kind: 'error', message: e.message, code: 'probe' }));
     return () => {
+      alive = false;
       cancelled.current = true;
     };
   }, [file]);
@@ -65,8 +68,9 @@ export function NewProjectFlow({ file, onClose, skipConfirm = false }: { file: F
           language: settings.language,
           thumbnail: probe.thumbnail,
         };
-        await projectsDb.putFile(project.id, file);
-        await projectsDb.put(project);
+        await projectsDb.add(project, file).catch((e: unknown) => {
+          throw (e as Error)?.name === 'QuotaExceededError' ? new Error('Não há espaço neste navegador para guardar o vídeo. Apaga alguns projetos e tenta outra vez.') : e;
+        });
         await refresh();
         go({ name: 'editor', projectId: project.id });
       } catch (e) {

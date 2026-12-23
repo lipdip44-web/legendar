@@ -95,11 +95,23 @@ export function Editor({ projectId }: { projectId: string }) {
   }, [projectId, go, notify]);
 
   const saveTimer = useRef<number>(0);
-  const persist = useCallback((p: Project) => {
+  const unsaved = useRef<Project | null>(null);
+  const flush = useCallback(() => {
     window.clearTimeout(saveTimer.current);
-    saveTimer.current = window.setTimeout(() => void projectsDb.put({ ...p, updatedAt: Date.now() }), 400);
+    const p = unsaved.current;
+    unsaved.current = null;
+    if (p) void projectsDb.put({ ...p, updatedAt: Date.now() });
   }, []);
-  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+  const persist = useCallback(
+    (p: Project) => {
+      unsaved.current = p;
+      window.clearTimeout(saveTimer.current);
+      saveTimer.current = window.setTimeout(flush, 400);
+    },
+    [flush],
+  );
+  // Ao sair do editor grava logo a última alteração (antes perdia-se se saísses em menos de 0,4 s).
+  useEffect(() => flush, [flush]);
 
   // Estado atual num ref: as alterações calculam-se fora do setState (sem efeitos duplicados).
   const cur = useRef<Project | null>(null);

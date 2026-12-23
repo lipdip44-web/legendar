@@ -40,6 +40,20 @@ function tx<T>(store: string, mode: IDBTransactionMode, fn: (s: IDBObjectStore) 
   );
 }
 
+/** Uma só transação sobre projetos + ficheiros. */
+function both(fn: (projects: IDBObjectStore, files: IDBObjectStore) => void): Promise<void> {
+  return db().then(
+    (d) =>
+      new Promise<void>((resolve, reject) => {
+        const t = d.transaction(['projects', 'files'], 'readwrite');
+        t.oncomplete = () => resolve();
+        t.onerror = () => reject(t.error);
+        t.onabort = () => reject(t.error);
+        fn(t.objectStore('projects'), t.objectStore('files'));
+      }),
+  );
+}
+
 export const projectsDb = {
   async list(): Promise<Project[]> {
     const all = (await tx<Project[]>('projects', 'readonly', (s) => s.getAll() as IDBRequest<Project[]>)) ?? [];
@@ -47,11 +61,20 @@ export const projectsDb = {
   },
   get: (id: string) => tx<Project>('projects', 'readonly', (s) => s.get(id) as IDBRequest<Project>),
   put: (p: Project) => tx('projects', 'readwrite', (s) => s.put(p)).then(() => undefined),
-  async remove(id: string) {
-    await tx('projects', 'readwrite', (s) => s.delete(id));
-    await tx('files', 'readwrite', (s) => s.delete(id));
-  },
-  putFile: (id: string, file: Blob) => tx('files', 'readwrite', (s) => s.put(file, id)).then(() => undefined),
+  /** Cria o projeto e guarda o vídeo original na mesma transação (ou ficam os dois, ou nenhum). */
+  add: (p: Project, file: Blob) =>
+    both((projects, files) => {
+      projects.put(p);
+      files.put(file, p.id);
+    }),
+  /** Apaga vários projetos e os seus vídeos de uma só vez. */
+  removeMany: (ids: string[]) =>
+    both((projects, files) => {
+      for (const id of ids) {
+        projects.delete(id);
+        files.delete(id);
+      }
+    }),
   getFile: (id: string) => tx<Blob>('files', 'readonly', (s) => s.get(id) as IDBRequest<Blob>),
 };
 
