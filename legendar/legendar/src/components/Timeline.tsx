@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CanvasSink } from 'mediabunny';
+import type { CaptionPage } from '../lib/types';
 import type { LayoutResult } from '../lib/captions/layout';
 import { openInput } from '../lib/media/probe';
 import { IconZoomIn, IconZoomOut } from './icons';
@@ -11,15 +12,55 @@ interface Props {
   layout: LayoutResult;
   time: number;
   playing: boolean;
+  /** Tempo exato do vídeo (para a agulha andar sem saltos). */
+  getTime: () => number;
   onSeek: (t: number) => void;
+  /** Duplo clique num bloco: corrigir o texto. */
+  onOpen?: (i: number) => void;
   toolbar: ReactNode;
 }
 
 const THUMB_H = 52;
 
+type Thumb = { t: number; url: string };
+
+/** Blocos de legenda. Em memo: durante a reprodução só muda quando o bloco ativo muda. */
+export const Clips = memo(function Clips({ pages, pps, active, selected = -1, onPick, onOpen }: { pages: CaptionPage[]; pps: number; active: number; selected?: number; onPick: (i: number) => void; onOpen?: (i: number) => void }) {
+  return (
+    <>
+      {pages.map((p, i) => {
+        const text = p.lines.flat().map((w) => w.word.text).join(' ');
+        return (
+          <button
+            key={i}
+            className={`tl-clip${i === active ? ' on' : ''}${i === selected ? ' sel' : ''}`}
+            style={{ left: p.start * pps, width: Math.max(4, (p.end - p.start) * pps - 2) }}
+            title={text}
+            onClick={() => onPick(i)}
+            onDoubleClick={onOpen && (() => onOpen(i))}
+          >
+            <span>{text}</span>
+          </button>
+        );
+      })}
+    </>
+  );
+});
+
+/** Fita do vídeo: cada miniatura repete-se à largura certa (antes ficava esticada com zoom). */
+export const Filmstrip = memo(function Filmstrip({ thumbs, duration, pps }: { thumbs: Thumb[]; duration: number; pps: number }) {
+  return (
+    <div className="tl-strip">
+      {thumbs.map((th, i) => (
+        <i key={th.t} style={{ left: th.t * pps, width: ((thumbs[i + 1]?.t ?? duration) - th.t) * pps + 1, backgroundImage: `url(${th.url})` }} />
+      ))}
+    </div>
+  );
+});
+
 /** Miniaturas do vídeo para a pista da timeline (geradas uma vez). */
-function useFilmstrip(file: Blob, duration: number, aspect: number) {
-  const [thumbs, setThumbs] = useState<{ t: number; url: string }[]>([]);
+export function useFilmstrip(file: Blob, duration: number, aspect: number) {
+  const [thumbs, setThumbs] = useState<Thumb[]>([]);
   useEffect(() => {
     let alive = true;
     const urls: string[] = [];
@@ -36,7 +77,7 @@ function useFilmstrip(file: Blob, duration: number, aspect: number) {
         const times = Array.from({ length: count }, (_, i) => first + (duration * i) / count);
         const w = Math.round(THUMB_H * aspect * Math.min(2, window.devicePixelRatio || 1));
         const sink = new CanvasSink(track, { width: w, poolSize: 0 });
-        const out: { t: number; url: string }[] = [];
+        const out: Thumb[] = [];
         let i = 0;
         for await (const c of sink.canvasesAtTimestamps(times)) {
           if (!alive) return;
@@ -65,7 +106,7 @@ function useFilmstrip(file: Blob, duration: number, aspect: number) {
   return thumbs;
 }
 
-export function Timeline({ file, duration, aspect, layout, time, playing, onSeek, toolbar }: Props) {
+export function Timeline({ file, duration, aspect, layout, time, playing, getTime, onSeek, onOpen, toolbar }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(800);
   const [zoom, setZoom] = useState(1);
@@ -83,13 +124,47 @@ export function Timeline({ file, duration, aspect, layout, time, playing, onSeek
   const pps = ((width - 40) / d) * zoom; // píxeis por segundo
   const total = d * pps + 40;
 
-  // Mantém a cabeça de leitura visível durante a reprodução.
+  const head = useRef<HTMLSpanElement>(null);
+  const live = useRef({ getTime, pps });
+  live.current = { getTime, pps };
+  // Reprodução: a agulha anda a cada fotograma e a pista acompanha-a.
+  useEffect(() => {
+    if (!playing) return;
+    let raf = requestAnimationFrame(function loop() {
+      const el = scroller.current;
+      const x = 12 + live.current.getTime() * live.current.pps;
+      if (head.current) head.current.style.left = `${x}px`;
+      if (el && (x < el.scrollLeft + 12 || x > el.scrollLeft + el.clientWidth - 60)) el.scrollLeft = x - el.clientWidth * 0.3;
+      raf = requestAnimationFrame(loop);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [playing]);
+
+  // Roda do rato: desliza a pista; com Ctrl (ou beliscar no trackpad) faz zoom à volta do cursor.
+  const anchor = useRef<{ t: number; x: number } | null>(null);
   useEffect(() => {
     const el = scroller.current;
-    if (!el || !playing) return;
-    const x = 12 + time * pps;
-    if (x < el.scrollLeft + 40 || x > el.scrollLeft + el.clientWidth - 60) el.scrollLeft = x - el.clientWidth * 0.3;
-  }, [time, pps, playing]);
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const x = e.clientX - el.getBoundingClientRect().left;
+        anchor.current = { t: (x + el.scrollLeft - 12) / live.current.pps, x };
+        setZoom((z) => Math.min(12, Math.max(1, z * Math.exp(-e.deltaY / 250))));
+      } else if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && el.scrollWidth > el.clientWidth) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+      }
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, []);
+  useEffect(() => {
+    const el = scroller.current;
+    const a = anchor.current;
+    anchor.current = null;
+    if (el && a) el.scrollLeft = 12 + a.t * pps - a.x;
+  }, [pps]);
 
   const ticks = useMemo(() => {
     const steps = [0.5, 1, 2, 5, 10, 15, 30, 60];
@@ -110,8 +185,15 @@ export function Timeline({ file, duration, aspect, layout, time, playing, onSeek
     onSeek(Math.max(0, Math.min(d, x / pps)));
   };
 
-  const thumbW = THUMB_H * aspect;
-  const step = thumbs.length > 1 ? thumbs[1].t - thumbs[0].t : d;
+  const active = layout.pages.findIndex((p) => time >= p.start && time < p.end);
+  const pages = useRef(layout.pages);
+  pages.current = layout.pages;
+  const seek = useRef(onSeek);
+  seek.current = onSeek;
+  const open = useRef(onOpen);
+  open.current = onOpen;
+  const pick = useCallback((i: number) => seek.current(pages.current[i].start + 0.01), []);
+  const openClip = useCallback((i: number) => open.current?.(i), []);
 
   return (
     <>
@@ -160,30 +242,12 @@ export function Timeline({ file, duration, aspect, layout, time, playing, onSeek
             ))}
           </div>
           <div className="tl-track" style={{ marginRight: 28 }}>
-            {layout.pages.map((p, i) => {
-              const on = time >= p.start && time < p.end;
-              const text = p.lines.flat().map((w) => w.word.text).join(' ');
-              return (
-                <button
-                  key={i}
-                  className={`tl-clip${on ? ' on' : ''}`}
-                  style={{ left: p.start * pps, width: Math.max(4, (p.end - p.start) * pps - 2) }}
-                  title={text}
-                  onClick={() => onSeek(p.start + 0.01)}
-                >
-                  <span>{text}</span>
-                </button>
-              );
-            })}
+            <Clips pages={layout.pages} pps={pps} active={active} onPick={pick} onOpen={openClip} />
           </div>
           <div className="tl-track video" style={{ width: d * pps }}>
-            <div className="tl-strip">
-              {thumbs.map((th) => (
-                <img key={th.t} src={th.url} alt="" style={{ position: 'absolute', left: th.t * pps, width: Math.max(thumbW, step * pps + 1), height: '100%' }} draggable={false} />
-              ))}
-            </div>
+            <Filmstrip thumbs={thumbs} duration={d} pps={pps} />
           </div>
-          <span className="tl-head" style={{ left: 12 + time * pps }} />
+          <span ref={head} className="tl-head" style={{ left: 12 + time * pps }} />
         </div>
       </div>
     </>

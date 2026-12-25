@@ -375,7 +375,7 @@ textarea.input {
   background: var(--field);
 }
 .seg-ctl button {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   height: 28px;
   border: 0;
@@ -384,7 +384,7 @@ textarea.input {
   color: var(--muted);
   font-size: 12.5px;
   font-weight: 600;
-  padding: 0 6px;
+  padding: 0 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1020,39 +1020,6 @@ textarea.input {
   color: var(--muted);
   padding: 40px 0;
 }
-@media (max-width: 900px) {
-  .home {
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
-    padding: 6px;
-  }
-  .sidenav {
-    flex-direction: row;
-    overflow-x: auto;
-    padding: 6px;
-  }
-  .sidenav .label,
-  .side-projects,
-  .sidenav .sep {
-    display: none;
-  }
-  .side-brand {
-    margin: 0 8px 0 4px;
-  }
-  .sidenav .navitem {
-    flex: none;
-    white-space: nowrap;
-  }
-  .home-main {
-    overflow: visible;
-  }
-  .hero {
-    padding: 40px 14px 28px;
-  }
-  .gallery {
-    padding: 8px 12px 40px;
-  }
-}
 .home .style-grid {
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
 }
@@ -1281,12 +1248,6 @@ textarea.input {
 }
 .app:has(.sel-bar) .toast {
   bottom: 84px;
-}
-@media (max-width: 900px) {
-  .projects-area {
-    margin: 0 -12px -40px;
-    padding: 0 12px 100px;
-  }
 }
 /* Ecrãs táteis não têm "passar o rato": os botões ficam sempre visíveis. */
 @media (hover: none) {
@@ -1532,14 +1493,17 @@ textarea.input {
   inset: 0;
   display: flex;
 }
-.tl-strip img {
-  height: 100%;
-  flex: none;
-  object-fit: cover;
+.tl-strip i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-repeat: repeat-x;
+  background-size: auto 100%;
   opacity: 0.85;
 }
 .tl-clip {
   position: absolute;
+  user-select: none;
   top: 0;
   bottom: 0;
   border-radius: 6px;
@@ -2099,8 +2063,15 @@ textarea.input {
 .check-list span {
   color: var(--muted);
 }
-.mobile-tabs {
+.mobile-tabs,
+.grab {
   display: none;
+}
+.lab.mark {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+[hidden] {
+  display: none !important;
 }
 
 /* ---------- Responsivo ---------- */
@@ -2110,67 +2081,6 @@ textarea.input {
   }
   .lab {
     grid-template-columns: 260px minmax(0, 1fr) 290px;
-  }
-}
-@media (max-width: 900px) {
-  body {
-    font-size: 14px;
-  }
-  .home {
-    grid-template-columns: 1fr;
-  }
-  .home .style-grid {
-    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-  }
-  .editor,
-  .lab {
-    display: flex;
-    flex-direction: column;
-    height: auto;
-  }
-  .editor .p-player {
-    order: 1;
-  }
-  .editor .p-timeline {
-    order: 2;
-    height: 150px;
-  }
-  .editor .p-left {
-    order: 3;
-  }
-  .editor .p-right {
-    order: 4;
-  }
-  .stage {
-    flex: none;
-    height: 64vh;
-  }
-  .editor .p-timeline {
-    min-height: 150px;
-  }
-  .panel-body {
-    overflow: visible;
-  }
-  .compare {
-    flex: none;
-    height: 56vh;
-  }
-  .compare figure {
-    height: auto;
-    width: 50%;
-  }
-  .compare .frame {
-    width: 100%;
-    flex: none;
-  }
-  .topbar .title {
-    max-width: 44vw;
-  }
-  .hide-sm {
-    display: none;
-  }
-  .feature-list {
-    grid-template-columns: 1fr;
   }
 }
 
@@ -2387,21 +2297,4 @@ textarea.input {
   font-size: 12px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-
-/* Telemóveis estreitos: a barra de cima cabe toda (logótipo só com o ícone, itens compactos). */
-@media (max-width: 480px) {
-  .side-brand {
-    font-size: 0;
-    gap: 0;
-    margin: 0 4px 0 2px;
-  }
-  .sidenav .navitem {
-    gap: 6px;
-    padding: 0 9px;
-    font-size: 13px;
-  }
-  .sidenav .nav-lbl {
-    display: none;
-  }
 }

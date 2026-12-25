@@ -3,6 +3,8 @@ import type { CaptionStyle, Project } from '../lib/types';
 import { useApp } from '../lib/store/app';
 import { exportVideo, type ExportJob } from '../lib/media/export';
 import { downloadBlob, toSrt } from '../lib/captions/srt';
+import { isIOS, isTouch, useWakeLock } from '../lib/device';
+import { IconShare } from '../components/icons';
 import { Modal, Option } from '../components/ui';
 
 type Phase = { kind: 'idle' } | { kind: 'running'; p: number; startedAt: number } | { kind: 'done'; blob: Blob } | { kind: 'error'; message: string };
@@ -13,6 +15,9 @@ export function ExportDialog({ file, project, style, onClose }: { file: Blob; pr
   const job = useRef<ExportJob | null>(null);
   const base = project.name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'video';
   const bigger = Math.min(project.meta.width, project.meta.height) > 1080;
+
+  useWakeLock(phase.kind === 'running');
+  const name = `${base} legendado.mp4`;
 
   useEffect(() => () => job.current?.cancel(), []);
 
@@ -26,7 +31,8 @@ export function ExportDialog({ file, project, style, onClose }: { file: Blob; pr
     j.promise
       .then((blob) => {
         setPhase({ kind: 'done', blob });
-        downloadBlob(blob, `${base} legendado.mp4`);
+        // No iPhone o vídeo guarda-se pelo botão (a folha de partilha tem "Guardar vídeo").
+        if (!isIOS()) downloadBlob(blob, name);
       })
       .catch((e: Error) => setPhase({ kind: 'error', message: e.message }));
   };
@@ -39,7 +45,7 @@ export function ExportDialog({ file, project, style, onClose }: { file: Blob; pr
     return (
       <Modal
         title="A exportar o vídeo…"
-        description="Mantém este separador aberto. O vídeo é criado no teu computador."
+        description="Mantém o Legendar aberto até acabar. O vídeo é criado no teu aparelho."
         actions={
           <button
             className="btn"
@@ -64,19 +70,31 @@ export function ExportDialog({ file, project, style, onClose }: { file: Blob; pr
   }
 
   if (phase.kind === 'done') {
+    const video = new File([phase.blob], name, { type: 'video/mp4' });
+    // Folha de partilha do telemóvel: enviar direto para as apps ou guardar na galeria.
+    const canShare = isTouch() && !!navigator.canShare?.({ files: [video] });
+    const share = () =>
+      navigator.share({ files: [video] }).catch((e: Error) => {
+        if (e.name !== 'AbortError') downloadBlob(phase.blob, name);
+      });
     return (
       <Modal
         title="Vídeo pronto"
-        description="O download começou. Se não começou, usa o botão abaixo."
+        description={canShare ? 'Partilha com o TikTok, Instagram ou WhatsApp, ou guarda na galeria.' : 'O download começou. Se não começou, usa o botão abaixo.'}
         onClose={onClose}
         actions={
           <>
             <button className="btn" onClick={srt}>
               Descarregar .srt
             </button>
-            <button className="btn btn-primary" onClick={() => downloadBlob(phase.blob, `${base} legendado.mp4`)}>
+            <button className={`btn${canShare ? '' : ' btn-primary'}`} onClick={() => downloadBlob(phase.blob, name)}>
               Descarregar MP4
             </button>
+            {canShare && (
+              <button className="btn btn-primary" onClick={share}>
+                <IconShare size={16} /> Partilhar ou guardar
+              </button>
+            )}
           </>
         }
       >

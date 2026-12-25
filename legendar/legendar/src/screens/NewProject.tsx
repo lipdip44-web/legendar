@@ -5,6 +5,7 @@ import { useApp } from '../lib/store/app';
 import { projectsDb, uid } from '../lib/store/db';
 import { isVertical, probeVideo, type ProbeResult } from '../lib/media/probe';
 import { transcribe, TranscribeError, cloudHealth, type Engine, type TranscribeProgress } from '../lib/transcribe';
+import { useWakeLock } from '../lib/device';
 import { Modal, Steps } from '../components/ui';
 
 
@@ -19,6 +20,7 @@ export function NewProjectFlow({ file, onClose, skipConfirm = false }: { file: F
   const autoRun = useRef(false);
   const probeRef = useRef<ProbeResult | null>(null);
   const cancelled = useRef(false);
+  useWakeLock(phase.kind === 'running');
 
   useEffect(() => {
     cancelled.current = false;
@@ -172,7 +174,7 @@ export function NewProjectFlow({ file, onClose, skipConfirm = false }: { file: F
         <p className="subtle" style={{ fontSize: 13, margin: '14px 0 0' }}>
           {engine === 'cloud'
             ? 'Transcrição com Whisper Large v3 (grátis). O áudio é enviado para transcrever e não é guardado.'
-            : `Transcrição no teu computador (privado). ${settings.localModel === 'small' ? 'A primeira vez descarrega ~590 MB.' : 'A primeira vez descarrega ~200 MB.'}`}
+            : `Transcrição no teu aparelho (privado). ${settings.localModel === 'small' ? 'A primeira vez descarrega ~590 MB.' : 'A primeira vez descarrega ~200 MB.'}`}
         </p>
       </Modal>
     );
@@ -184,7 +186,7 @@ export function NewProjectFlow({ file, onClose, skipConfirm = false }: { file: F
     ? [
         { key: 'audio', label: 'A extrair o áudio' },
         { key: 'model', label: 'A preparar o modelo' },
-        { key: 'transcribing', label: 'A transcrever (no teu computador)' },
+        { key: 'transcribing', label: 'A transcrever (no teu aparelho)' },
         { key: 'emphasis', label: 'A escolher as palavras-chave' },
       ]
     : [

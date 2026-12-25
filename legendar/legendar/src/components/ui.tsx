@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useBack, useDragToClose } from '../lib/device';
 import { IconCheck } from './icons';
 
 export function Modal({
@@ -17,6 +18,8 @@ export function Modal({
   width?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  useBack(() => onClose?.());
+  const drag = useDragToClose(ref, onClose);
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     ref.current?.focus();
@@ -30,6 +33,7 @@ export function Modal({
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={ref} style={width ? { width: `min(100%, ${width}px)` } : undefined}>
+        <div className={`grab${onClose ? '' : ' fixed'}`} {...drag} aria-hidden="true" />
         <h3>{title}</h3>
         {description && <div className="desc">{description}</div>}
         {children}
