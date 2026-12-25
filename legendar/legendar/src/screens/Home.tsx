@@ -18,8 +18,9 @@ import {
   IconX,
   Logo,
 } from '../components/icons';
-import { Modal } from '../components/ui';
+import { formatTime, Modal } from '../components/ui';
 import { LANGS } from '../lib/langs';
+import { useBack, useMobile } from '../lib/device';
 
 const NewProjectFlow = lazy(() => import('./NewProject').then((m) => ({ default: m.NewProjectFlow })));
 const ACCEPT = 'video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.webm,.mkv,.m4v';
@@ -40,15 +41,77 @@ export function Home({ onSettings }: { onSettings: () => void }) {
   const builtIn = useMemo(() => styles.filter((s) => s.builtIn), [styles]);
   const mine = useMemo(() => styles.filter((s) => !s.builtIn), [styles]);
 
-  const choose = () => input.current?.click();
+  const mobile = useMobile();
+  // No telemóvel cada separador é um ecrã próprio, como numa app.
+  const [view, setView] = useState<'inicio' | 'estilos' | 'projetos'>('inicio');
+  const open = (v: typeof view) => {
+    setView(v);
+    if (v === 'projetos') setTab('projetos');
+    else if (tab === 'projetos' || v === 'inicio') setTab('estilos');
+    window.scrollTo({ top: 0 });
+  };
+  useBack(() => open('inicio'), mobile && view !== 'inicio');
+
+  const choose = () => {
+    if (mobile && view !== 'inicio') open('inicio');
+    input.current?.click();
+  };
   const showTab = (t: Tab) => {
+    if (mobile) {
+      setTab(t);
+      setView(t === 'projetos' ? 'projetos' : 'estilos');
+      window.scrollTo({ top: 0 });
+      return;
+    }
     setTab(t);
     gallery.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const create = () => picked && (setRunning(picked), setPicked(null));
 
   return (
-    <div className="home">
+    <div className={`home${mobile ? ` v-${view}` : ''}`}>
+      {mobile && (
+        <>
+          <header className="m-head">
+            {view === 'inicio' ? (
+              <span className="brand">
+                <Logo />
+                Legendar
+              </span>
+            ) : (
+              <h1>{view === 'estilos' ? 'Estilos' : 'Projetos'}</h1>
+            )}
+            <button className="btn icon-btn btn-ghost" onClick={onSettings} aria-label="Definições">
+              <IconSettings size={21} />
+            </button>
+          </header>
+          {picked && view !== 'inicio' && (
+            <button className="btn btn-primary m-create" onClick={create}>
+              Criar com {current.name} <IconArrowRight size={17} />
+            </button>
+          )}
+          <nav className="m-tabs" aria-label="Navegação">
+            <button aria-current={view === 'inicio' ? 'page' : undefined} onClick={() => open('inicio')}>
+              <IconHome size={22} /> Início
+            </button>
+            <button aria-current={view === 'estilos' ? 'page' : undefined} onClick={() => open('estilos')}>
+              <IconPalette size={22} /> Estilos
+            </button>
+            <button className="m-add" onClick={choose} aria-label="Novo vídeo">
+              <span>
+                <IconPlus size={24} strokeWidth={2.4} />
+              </span>
+            </button>
+            <button aria-current={view === 'projetos' ? 'page' : undefined} onClick={() => open('projetos')}>
+              <IconFolder size={22} /> Projetos
+            </button>
+            <button onClick={() => go({ name: 'style-lab' })}>
+              <IconWand size={22} /> Copiar estilo
+            </button>
+          </nav>
+        </>
+      )}
+      {!mobile && (
       <nav className="sidenav" aria-label="Navegação">
         <button className="brand side-brand" onClick={() => go({ name: 'home' })} aria-label="Legendar, início">
           <Logo />
@@ -86,9 +149,10 @@ export function Home({ onSettings }: { onSettings: () => void }) {
           <IconSettings size={17} /> <span className="nav-lbl">Definições</span>
         </button>
       </nav>
+      )}
 
       <main className="home-main" id="top">
-        <section className="hero">
+        <section className="hero" hidden={mobile && view !== 'inicio'}>
           <div className="hero-glow" aria-hidden="true" />
           <p className="hero-kicker">Bem-vindo ao Legendar</p>
           <h1>O que queres legendar hoje?</h1>
@@ -127,7 +191,7 @@ export function Home({ onSettings }: { onSettings: () => void }) {
                 </span>
                 <span className="am-text">
                   <b>Adicionar vídeo</b>
-                  <span>A gente cuida do resto · arrasta para aqui ou clica · MP4, MOV, WebM</span>
+                  <span>{mobile ? 'Toca para escolher da galeria · MP4, MOV, WebM' : 'A gente cuida do resto · arrasta para aqui ou clica · MP4, MOV, WebM'}</span>
                 </span>
               </button>
             )}
@@ -168,15 +232,38 @@ export function Home({ onSettings }: { onSettings: () => void }) {
           </div>
         </section>
 
+        {mobile && view === 'inicio' && projects.length > 0 && (
+          <section className="m-recent" aria-label="Projetos recentes">
+            <header>
+              <h2>Continuar</h2>
+              <button className="day-all" onClick={() => open('projetos')}>
+                Ver todos
+              </button>
+            </header>
+            <div className="m-strip">
+              {projects.slice(0, 10).map((p) => (
+                <button key={p.id} className="project" onClick={() => go({ name: 'editor', projectId: p.id })} aria-label={`Abrir ${p.name}`}>
+                  <span className="pthumb">
+                    {p.thumbnail && <img src={p.thumbnail} alt="" loading="lazy" />}
+                    <span className="dur">{formatTime(p.meta.duration)}</span>
+                  </span>
+                  <span className="pname">{p.name}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
         <section className="gallery" ref={gallery}>
-          <div className="pill-tabs" role="tablist">
+          {mobile && view === 'inicio' && <h2 className="m-title">Escolhe o estilo das legendas</h2>}
+          <div className="pill-tabs" role="tablist" hidden={mobile && view === 'projetos'}>
             <button role="tab" aria-selected={tab === 'estilos'} className={tab === 'estilos' ? 'on' : ''} onClick={() => setTab('estilos')}>
               Estilos
             </button>
             <button role="tab" aria-selected={tab === 'meus'} className={tab === 'meus' ? 'on' : ''} onClick={() => setTab('meus')}>
               Os meus estilos{mine.length ? ` · ${mine.length}` : ''}
             </button>
-            <button role="tab" aria-selected={tab === 'projetos'} className={tab === 'projetos' ? 'on' : ''} onClick={() => setTab('projetos')}>
+            <button hidden={mobile} role="tab" aria-selected={tab === 'projetos'} className={tab === 'projetos' ? 'on' : ''} onClick={() => setTab('projetos')}>
               Projetos{projects.length ? ` · ${projects.length}` : ''}
             </button>
           </div>

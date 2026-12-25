@@ -150,7 +150,10 @@ export function layoutCaptions(words: Word[], style: CaptionStyle, videoW: numbe
       // Numa vírgula só quebra se o bloco já tiver pelo menos metade das palavras.
       const clause = !shrink && endsClause(prev.word.text) && group.length >= Math.ceil(style.maxWords / 2) && style.maxWords > 2;
       const overflow = !tooMany && wrap([...group, it]).length > style.maxLines;
-      if (it.word.breakBefore || tooMany || gap > GAP_BREAK || sentence || clause || overflow) flush();
+      // Junção pedida à mão: vale mais do que as regras automáticas (nos estilos de 1-2 palavras não se aplica).
+      const joined = it.word.joinBefore && style.maxWords > 2 && group.length < style.maxWords * 2;
+      if (it.word.breakBefore) flush();
+      else if (!joined && (tooMany || gap > GAP_BREAK || sentence || clause || overflow)) flush();
     }
     group.push(it);
   }

@@ -17,6 +17,7 @@ import { norm } from '../lib/transcribe/align';
 import { StyleControls } from '../components/StyleControls';
 import { IconBack, IconCrop, IconInfo, IconUpload, IconWand } from '../components/icons';
 import { Group, Steps } from '../components/ui';
+import { useBack, useWakeLock } from '../lib/device';
 
 type Phase = { kind: 'pick' } | { kind: 'loading' } | { kind: 'mark'; reason?: string } | { kind: 'analyzing'; step: AnalysisStep } | { kind: 'result' } | { kind: 'error'; message: string };
 
@@ -41,6 +42,10 @@ export function StyleLab({ returnTo }: { returnTo?: string } = {}) {
   const [style, setStyle] = useState<CaptionStyle | null>(null);
   const [name, setName] = useState('');
   const [drag, setDrag] = useState(false);
+  const [side, setSide] = useState<'result' | 'adjust'>('result'); // telemóvel: o que se vê por baixo da comparação
+  const leave = () => go(returnTo ? { name: 'editor', projectId: returnTo } : { name: 'home' });
+  useBack(leave);
+  useWakeLock(phase.kind === 'analyzing' || phase.kind === 'loading');
   const input = useRef<HTMLInputElement>(null);
 
   const transcriptRef = useRef<Promise<TimedWord[] | null> | null>(null);
@@ -131,11 +136,11 @@ export function StyleLab({ returnTo }: { returnTo?: string } = {}) {
     <>
       <header className="topbar">
         <div className="left">
-          <button className="btn btn-ghost btn-sm" onClick={() => go(returnTo ? { name: 'editor', projectId: returnTo } : { name: 'home' })} aria-label={returnTo ? 'Voltar ao vídeo' : 'Início'}>
+          <button className="btn btn-ghost btn-sm" onClick={leave} aria-label={returnTo ? 'Voltar ao vídeo' : 'Início'}>
             <IconBack size={15} /> <span className="hide-sm">{returnTo ? 'Voltar ao vídeo' : 'Início'}</span>
           </button>
         </div>
-        <span className="title">Copiar estilo de legendas</span>
+        <span className="title">Copiar estilo<span className="hide-sm"> de legendas</span></span>
         <div className="right">
           {phase.kind === 'result' && (
             <button className="btn btn-primary" onClick={save}>
@@ -263,8 +268,16 @@ export function StyleLab({ returnTo }: { returnTo?: string } = {}) {
       {phase.kind === 'mark' && preview && file && <MarkCaption preview={preview} reason={phase.reason} onSubmit={(hint) => void analyse(file, preview, hint)} onCancel={() => setPhase(result ? { kind: 'result' } : { kind: 'pick' })} />}
 
       {phase.kind === 'result' && result && style && preview && (
-        <div className="lab">
-          <section className="panel">
+        <div className={`lab res show-${side}`}>
+          <div className="mobile-tabs" role="tablist">
+            <button role="tab" aria-selected={side === 'result'} onClick={() => setSide('result')}>
+              Resultado
+            </button>
+            <button role="tab" aria-selected={side === 'adjust'} onClick={() => setSide('adjust')}>
+              Ajustar
+            </button>
+          </div>
+          <section className="panel l-result">
             <div className="panel-head">
               <h3>Resultado</h3>
               <button className="btn btn-sm btn-ghost" onClick={() => setPhase({ kind: 'mark' })}>
@@ -309,11 +322,11 @@ export function StyleLab({ returnTo }: { returnTo?: string } = {}) {
                   </div>
                 </div>
               </Group>
-              <Group title="Fonte do texto" aside={<span className="hint">clica para trocar</span>}>
+              <Group title="Fonte do texto" aside={<span className="hint">escolhe outra</span>}>
                 <FontCandidates fonts={result.fonts} sample={sampleText(result, false)} style={style} which="main" onPick={(f) => setStyle({ ...style, fontFamily: f.family, fontWeight: f.weight, italic: f.italic, letterSpacing: f.letterSpacing })} />
               </Group>
               {result.emphasisFonts.length > 0 && (
-                <Group title="Fonte das palavras-chave" aside={<span className="hint">clica para trocar</span>}>
+                <Group title="Fonte das palavras-chave" aside={<span className="hint">escolhe outra</span>}>
                   <FontCandidates
                     fonts={result.emphasisFonts}
                     sample={sampleText(result, true)}
@@ -326,11 +339,11 @@ export function StyleLab({ returnTo }: { returnTo?: string } = {}) {
             </div>
           </section>
 
-          <section className="panel">
+          <section className="panel l-compare">
             <div className="panel-head">
               <h3>Comparação</h3>
               <span className="subtle" style={{ fontSize: 12 }}>
-                Ajusta à direita até ficarem iguais
+                Ajusta até ficarem iguais
               </span>
             </div>
             <div className="compare" style={{ ['--ar' as string]: `${preview.aspect}` }}>
@@ -349,13 +362,13 @@ export function StyleLab({ returnTo }: { returnTo?: string } = {}) {
             </div>
           </section>
 
-          <section className="panel">
+          <section className="panel l-adjust">
             <div className="panel-head">
               <h3 className="accent">Detalhes</h3>
             </div>
             <div className="panel-body">
               <StyleControls style={style} onChange={(p) => setStyle({ ...style, ...p })} />
-              <button className="btn btn-primary btn-lg btn-block" style={{ marginTop: 8 }} onClick={save}>
+              <button className="btn btn-primary btn-lg btn-block pc-only" style={{ marginTop: 8 }} onClick={save}>
                 <IconWand size={15} /> Guardar e usar nos próximos vídeos
               </button>
             </div>
@@ -561,12 +574,12 @@ function MarkCaption({ preview, reason, onSubmit, onCancel }: { preview: { frame
   const ok = box && box[2] - box[0] > 0.04 && box[3] - box[1] > 0.015;
 
   return (
-    <div className="lab" style={{ gridTemplateColumns: 'minmax(0, 1fr) 340px' }}>
+    <div className="lab mark">
       <section className="panel">
         <div className="panel-head">
           <h3>Marca a legenda</h3>
           <span className="subtle" style={{ fontSize: 12 }}>
-            Arrasta sobre o frame
+            Escolhe um frame e desenha uma caixa à volta do texto
           </span>
         </div>
         <div className="compare" style={{ ['--ar' as string]: `${preview.aspect}` }}>
@@ -621,6 +634,7 @@ function MarkCaption({ preview, reason, onSubmit, onCancel }: { preview: { frame
               <span>{reason}</span>
             </div>
           )}
+          <div className="pc-only">
           <Group title="1 · Escolhe um frame com a legenda completa">
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
               Usa as miniaturas por baixo do vídeo.
@@ -631,7 +645,8 @@ function MarkCaption({ preview, reason, onSubmit, onCancel }: { preview: { frame
               Não precisa de ser exata: basta apanhar a zona onde aparece o texto.
             </p>
           </Group>
-          <Group title="3 · Texto (opcional)" aside={<span className="hint">é lido sozinho</span>}>
+          </div>
+          <Group title="Texto (opcional)" aside={<span className="hint">é lido sozinho</span>}>
             <textarea className="input" rows={2} placeholder={'Deixa vazio: o texto é lido automaticamente.'} value={text} onChange={(e) => setText(e.target.value)} aria-label="Texto da legenda (opcional)" />
           </Group>
           <button className="btn btn-primary btn-lg btn-block" disabled={!ok} onClick={() => ok && onSubmit({ frameIndex: frame, box: box!, lines: lines.length ? lines : undefined })}>

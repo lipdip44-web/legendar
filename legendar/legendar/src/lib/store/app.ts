@@ -32,6 +32,26 @@ function loadSettings(): Settings {
   }
 }
 
+// O telemóvel descarta separadores em segundo plano: ao voltar, reabre o vídeo em que se estava.
+const SCREEN_KEY = 'legendar.screen';
+function saveScreen(s: Screen) {
+  const id = s.name === 'editor' ? s.projectId : s.name === 'style-lab' ? s.returnTo : undefined;
+  try {
+    if (id) sessionStorage.setItem(SCREEN_KEY, id);
+    else sessionStorage.removeItem(SCREEN_KEY);
+  } catch {
+    /* armazenamento bloqueado */
+  }
+}
+function loadScreen(): Screen {
+  try {
+    const id = sessionStorage.getItem(SCREEN_KEY);
+    return id ? { name: 'editor', projectId: id } : { name: 'home' };
+  } catch {
+    return { name: 'home' };
+  }
+}
+
 interface AppState {
   screen: Screen;
   settings: Settings;
@@ -51,7 +71,7 @@ interface AppState {
 }
 
 export const useApp = create<AppState>((set, get) => ({
-  screen: { name: 'home' },
+  screen: loadScreen(),
   settings: loadSettings(),
   userStyles: [],
   projects: [],
@@ -60,6 +80,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   go: (screen) => {
     set({ screen });
+    saveScreen(screen);
     window.scrollTo({ top: 0 });
   },
   setSettings: (p) => {

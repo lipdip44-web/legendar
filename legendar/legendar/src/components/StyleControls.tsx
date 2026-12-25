@@ -55,11 +55,32 @@ function FontPicker({ family, weight, italic, onChange, label }: { family: strin
   );
 }
 
-export function StyleControls({ style, onChange, onAiEmphasis, aiBusy }: { style: CaptionStyle; onChange: Patch; onAiEmphasis?: () => void; aiBusy?: boolean }) {
-  const [tab, setTab] = useState<ControlsTab>('text');
+export function StyleControls({
+  style,
+  onChange,
+  onAiEmphasis,
+  aiBusy,
+  only,
+  onAnimate,
+}: {
+  style: CaptionStyle;
+  onChange: Patch;
+  onAiEmphasis?: () => void;
+  aiBusy?: boolean;
+  /** No telemóvel a barra de ferramentas escolhe o separador. */
+  only?: ControlsTab;
+  /** Toca o bloco atual para se ver a animação escolhida. */
+  onAnimate?: () => void;
+}) {
+  const [own, setTab] = useState<ControlsTab>('text');
+  const tab = only ?? own;
+  const animate: Patch = (p) => {
+    onChange(p);
+    onAnimate?.();
+  };
   return (
     <div>
-      <div className="subtabs" role="tablist" style={{ margin: '-14px -14px 10px' }}>
+      {!only && <div className="subtabs" role="tablist" style={{ margin: '-14px -14px 10px' }}>
         {(
           [
             ['text', 'Texto'],
@@ -72,7 +93,7 @@ export function StyleControls({ style, onChange, onAiEmphasis, aiBusy }: { style
             {l}
           </button>
         ))}
-      </div>
+      </div>}
 
       {tab === 'text' && (
         <>
@@ -216,7 +237,7 @@ export function StyleControls({ style, onChange, onAiEmphasis, aiBusy }: { style
         <>
           <Group title="Palavras-chave" aside={<Switch label="Usar palavras-chave" checked={style.emphasisMode !== 'none'} onChange={(v) => onChange({ emphasisMode: v ? 'auto' : 'none' })} />}>
             <p className="subtle" style={{ margin: 0, fontSize: 12.5 }}>
-              As palavras mais importantes ganham uma segunda fonte, maior. No separador <b className="muted">Texto</b> (à esquerda) podes clicar numa palavra para a marcar ou desmarcar.
+              As palavras mais importantes ganham uma segunda fonte, maior. Ao corrigir o texto podes marcar ou desmarcar cada palavra.
             </p>
           </Group>
           {style.emphasisMode !== 'none' && (
@@ -267,7 +288,7 @@ export function StyleControls({ style, onChange, onAiEmphasis, aiBusy }: { style
                 { value: 'slide', label: 'Subir' },
                 { value: 'fade', label: 'Fade' },
               ]}
-              onChange={(v) => onChange({ pageAnimation: v })}
+              onChange={(v) => animate({ pageAnimation: v })}
             />
           </Group>
           <Group title="Palavras">
@@ -281,11 +302,13 @@ export function StyleControls({ style, onChange, onAiEmphasis, aiBusy }: { style
                 { value: 'rise', label: 'Subir' },
                 { value: 'pop', label: 'Pop' },
               ]}
-              onChange={(v) => onChange({ wordAnimation: v })}
+              onChange={(v) => animate({ wordAnimation: v })}
             />
-            <p className="subtle" style={{ margin: '10px 0 0', fontSize: 12.5 }}>
-              Passa o rato sobre um estilo, à esquerda, para ver a animação a tocar.
-            </p>
+            {onAnimate && (
+              <p className="subtle" style={{ margin: '10px 0 0', fontSize: 12.5 }}>
+                Ao escolher, o bloco atual toca para veres o resultado.
+              </p>
+            )}
           </Group>
         </>
       )}

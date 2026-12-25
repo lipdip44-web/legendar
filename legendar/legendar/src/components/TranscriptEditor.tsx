@@ -3,7 +3,7 @@ import type { Word } from '../lib/types';
 import type { LayoutResult } from '../lib/captions/layout';
 import { wordId } from '../lib/captions/text';
 import { formatTime } from './ui';
-import { IconPlus, IconSerif, IconSplit, IconTrash } from './icons';
+import { IconPencil, IconPlus, IconSerif, IconSplit, IconTrash } from './icons';
 
 interface Props {
   words: Word[];
@@ -13,10 +13,17 @@ interface Props {
   onSeek: (t: number) => void;
   /** Marca/desmarca a palavra como palavra-chave (null se o estilo não usa). */
   onToggleEmphasis?: ((id: string) => void) | null;
+  /** Telemóvel: tocar numa legenda abre-a para corrigir (em vez de palavra a palavra). */
+  onEdit?: (id: string) => void;
+  /** Palavra a selecionar (duplo clique na legenda ou na linha do tempo). */
+  focus?: { id: string } | null;
 }
 
-export function TranscriptEditor({ words, layout, time, onChange, onSeek, onToggleEmphasis }: Props) {
-  const [selId, setSelId] = useState<string | null>(null);
+export function TranscriptEditor({ words, layout, time, onChange, onSeek, onToggleEmphasis, onEdit, focus }: Props) {
+  const [selId, setSelId] = useState<string | null>(focus?.id ?? null);
+  useEffect(() => {
+    if (focus) setSelId(focus.id);
+  }, [focus]);
   const [find, setFind] = useState('');
   const [replace, setReplace] = useState('');
   const activeRef = useRef<HTMLDivElement>(null);
@@ -73,7 +80,7 @@ export function TranscriptEditor({ words, layout, time, onChange, onSeek, onTogg
   return (
     <div>
       <div className="search-replace">
-        <input className="input" placeholder="Procurar palavra" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Procurar palavra" />
+        <input className="input" placeholder="Procurar" value={find} onChange={(e) => setFind(e.target.value)} aria-label="Procurar palavra" />
         <input className="input" placeholder="Substituir por" value={replace} onChange={(e) => setReplace(e.target.value)} aria-label="Substituir por" onKeyDown={(e) => e.key === 'Enter' && doReplace()} />
         <button className="btn" onClick={doReplace} disabled={!find.trim()}>
           Trocar
@@ -87,7 +94,8 @@ export function TranscriptEditor({ words, layout, time, onChange, onSeek, onTogg
             ref={pi === activePage ? activeRef : undefined}
             className={`tpage${pi === activePage ? ' on' : ''}`}
             onClick={(e) => {
-              if (e.target === e.currentTarget) onSeek(p.start + 0.01);
+              if (onEdit) onEdit(p.lines[0][0].word.id);
+              else if (e.target === e.currentTarget) onSeek(p.start + 0.01);
             }}
           >
             <span className="ts">{formatTime(p.start)}</span>
@@ -100,6 +108,7 @@ export function TranscriptEditor({ words, layout, time, onChange, onSeek, onTogg
                     key={w.id}
                     className={`tword${active ? ' active' : ''}${w.id === selId ? ' sel' : ''}${pw.emphasis ? ' emph' : ''}`}
                     onClick={() => {
+                      if (onEdit) return; // a legenda inteira é que abre
                       setSelId(w.id);
                       onSeek(w.start + 0.01);
                     }}
@@ -109,6 +118,7 @@ export function TranscriptEditor({ words, layout, time, onChange, onSeek, onTogg
                 );
               })}
             </div>
+            {onEdit && <IconPencil size={16} className="tedit" />}
           </div>
         ))}
         {!pages.length && <div className="empty">Sem texto.</div>}
@@ -162,7 +172,7 @@ export function TranscriptEditor({ words, layout, time, onChange, onSeek, onTogg
   );
 }
 
-function TimeNudge({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
+export function TimeNudge({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   return (
     <div>
       <div className="subtle" style={{ fontSize: 12, marginBottom: 4 }}>

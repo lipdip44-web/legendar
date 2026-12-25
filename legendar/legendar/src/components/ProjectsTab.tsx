@@ -254,7 +254,7 @@ export function ProjectsTab({ projects }: { projects: Project[] }) {
     }
   };
 
-  if (!projects.length) return <div className="empty">Ainda não há projetos. Adiciona o teu primeiro vídeo acima.</div>;
+  if (!projects.length) return <div className="empty">Ainda não há projetos. Os vídeos que legendares ficam guardados aqui.</div>;
 
   return (
     <div
@@ -330,7 +330,7 @@ export function ProjectsTab({ projects }: { projects: Project[] }) {
 
       {selecting && (
         <div className="sel-bar" role="toolbar" aria-label="Vídeos selecionados" data-nodrag>
-          <b aria-live="polite">{picked.length === 0 ? 'Escolhe os vídeos' : `${picked.length} selecionado${picked.length === 1 ? '' : 's'}`}</b>
+          <b aria-live="polite">{picked.length === 0 ? 'Escolhe os vídeos' : <>{picked.length}<span className="hide-xs"> selecionado{picked.length === 1 ? '' : 's'}</span></>}</b>
           <button className="btn btn-sm btn-ghost" onClick={() => (picked.length === ordered.length ? clear() : setSelected(new Set(ordered.map((p) => p.id))))}>
             {picked.length === ordered.length ? 'Nenhum' : 'Todos'}
           </button>

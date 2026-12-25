@@ -27,7 +27,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           Whisper Large v3 no plano gratuito do Groq. Mais preciso e muito rápido.
         </Option>
         <Option checked={settings.engine === 'local'} onClick={() => setSettings({ engine: 'local' })} title="Local (privado)">
-          Corre no teu computador; nada sai daqui. Mais lento, precisa de descarregar o modelo uma vez.
+          Corre no teu aparelho; nada sai daqui. Mais lento, precisa de descarregar o modelo uma vez.
         </Option>
       </div>
 

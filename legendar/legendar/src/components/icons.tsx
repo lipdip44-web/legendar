@@ -210,3 +210,37 @@ export const Logo = () => (
     </svg>
   </span>
 );
+export const IconShare = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 15V3M8 7l4-4 4 4" />
+    <path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2" />
+  </Svg>
+);
+export const IconFont = (p: P) => (
+  <Svg {...p}>
+    <path d="m3 18 5-12 5 12M4.7 14h6.6" />
+    <circle cx="18" cy="15" r="3" />
+    <path d="M21 12v6" />
+  </Svg>
+);
+export const IconMotion = (p: P) => (
+  <Svg {...p}>
+    <circle cx="15" cy="12" r="6" />
+    <path d="M6 8H3M5 12H2M6 16H3" />
+  </Svg>
+);
+export const IconMerge = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 4v16M3 12h6M6.5 9l3 3-3 3M21 12h-6M17.5 9l-3 3 3 3" />
+  </Svg>
+);
+export const IconPencil = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 20h4L19 9l-4-4L4 16v4ZM13 7l4 4" />
+  </Svg>
+);
+export const IconChevron = ({ dir = 'right', ...p }: P & { dir?: 'left' | 'right' }) => (
+  <Svg {...p}>
+    <path d={dir === 'left' ? 'm15 5-7 7 7 7' : 'm9 5 7 7-7 7'} />
+  </Svg>
+);

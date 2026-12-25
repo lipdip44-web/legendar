@@ -6,6 +6,8 @@ export interface Word {
   end: number;
   /** Força o início de um novo bloco de legenda nesta palavra. */
   breakBefore?: boolean;
+  /** Fica no mesmo bloco da palavra anterior (blocos juntados ou reescritos à mão). */
+  joinBefore?: boolean;
   /** Palavra-chave (fonte de destaque). undefined = decidido automaticamente. */
   emphasis?: boolean;
 }

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useApp } from './lib/store/app';
 import { requestPersistence } from './lib/store/db';
+import { useAppViewport } from './lib/device';
 import { Home } from './screens/Home';
 import { SettingsDialog } from './screens/SettingsDialog';
 
@@ -25,6 +26,7 @@ export default function App() {
   const { screen, refresh, toast } = useApp();
   const [settings, setSettings] = useState(false);
   const blocked = unsupportedReason();
+  useAppViewport();
 
   useEffect(() => {
     requestPersistence();

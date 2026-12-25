@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CaptionStyle, Project, Word } from '../lib/types';
+import type { CaptionPage, CaptionStyle, Project, Word } from '../lib/types';
 import { allStyles, findStyle, useApp } from '../lib/store/app';
 import { projectsDb, uid } from '../lib/store/db';
-import { layoutCaptions } from '../lib/captions/layout';
+import { layoutCaptions, nearestPage } from '../lib/captions/layout';
+import { pageKey, splitPage } from '../lib/captions/edit';
+import { useBack, useMobile } from '../lib/device';
 import { aiEmphasis } from '../lib/captions/emphasis';
 import { VideoPreview, type PlayerHandle } from '../components/VideoPreview';
 import { TranscriptEditor } from '../components/TranscriptEditor';
-import { StyleControls } from '../components/StyleControls';
+import { StyleControls, type ControlsTab } from '../components/StyleControls';
 import { StylePreview } from '../components/StylePreview';
 import { Timeline } from '../components/Timeline';
 import { IconBack, IconDownload, IconPalette, IconRedo, IconSerif, IconSplit, IconStar, IconText, IconUndo, IconWand } from '../components/icons';
 import { Modal } from '../components/ui';
+import { EditorMobile } from './EditorMobile';
 import { ExportDialog } from './ExportDialog';
 
 type Snapshot = Pick<Project, 'words' | 'styleId' | 'styleOverrides'>;
@@ -69,7 +72,11 @@ export function Editor({ projectId }: { projectId: string }) {
   const [exporting, setExporting] = useState(false);
   const [saveAs, setSaveAs] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [focusWord, setFocusWord] = useState<{ id: string } | null>(null);
   const player = useRef<PlayerHandle>(null);
+  const mobile = useMobile();
+  const leave = useCallback(() => go({ name: 'home' }), [go]);
+  useBack(leave);
   const history = useHistory();
 
   useEffect(() => {
@@ -111,7 +118,15 @@ export function Editor({ projectId }: { projectId: string }) {
     [flush],
   );
   // Ao sair do editor grava logo a última alteração (antes perdia-se se saísses em menos de 0,4 s).
-  useEffect(() => flush, [flush]);
+  useEffect(() => {
+    // O telemóvel pode fechar o separador assim que se muda de app: grava ao sair do ecrã.
+    const hide = () => document.visibilityState === 'hidden' && flush();
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      flush();
+    };
+  }, [flush]);
 
   // Estado atual num ref: as alterações calculam-se fora do setState (sem efeitos duplicados).
   const cur = useRef<Project | null>(null);
@@ -190,14 +205,35 @@ export function Editor({ projectId }: { projectId: string }) {
     }
   }, [project, style, update, notify]);
 
-  /** Começa um bloco novo na palavra que está a ser dita. */
+  /** Divide o bloco na palavra que está a ser dita (os blocos seguintes não mexem). */
   const splitHere = useCallback(() => {
-    if (!project) return;
-    const t = player.current?.currentTime() ?? time;
-    const w = project.words.find((x) => x.start >= t - 0.05);
-    if (!w) return;
-    update({ words: project.words.map((x) => (x.id === w.id ? { ...x, breakBefore: true } : x)) });
-  }, [project, time, update]);
+    if (!project || !layout) return;
+    const t = player.current?.currentTime() ?? 0;
+    const page = nearestPage(layout.pages, t);
+    const r = page && splitPage(project.words, layout.pages, layout.pages.indexOf(page), t);
+    if (r) update({ words: r.words });
+    else notify('Este bloco só tem uma palavra.');
+  }, [project, layout, update, notify]);
+
+  /** Toca o bloco atual para mostrar a animação acabada de escolher. */
+  const playBlock = useCallback(() => {
+    // Espera pelo desenho com a animação nova.
+    window.setTimeout(() => {
+      const pages = latestPages.current;
+      const p = nearestPage(pages, player.current?.currentTime() ?? 0);
+      if (p) player.current?.playRange(p.start, Math.max(p.start + 0.6, p.end - 0.03));
+    }, 60);
+  }, []);
+  const latestPages = useRef<CaptionPage[]>([]);
+  latestPages.current = layout?.pages ?? [];
+  const getTime = useCallback(() => player.current?.currentTime() ?? 0, []);
+
+  /** Duplo clique na legenda: abre o texto já nessa palavra. */
+  const openWord = useCallback((page: CaptionPage) => {
+    player.current?.pause();
+    setLeftTab('text');
+    setFocusWord({ id: pageKey(page) });
+  }, []);
 
   const onTime = useCallback((t: number) => setTime(t), []);
   const onMove = useCallback((pos: { positionX: number; positionY: number }) => patchStyle(pos, true), [patchStyle]);
@@ -219,6 +255,13 @@ export function Editor({ projectId }: { projectId: string }) {
         e.preventDefault();
         doRedo();
       }
+      // Setas: 1 fotograma; com Shift, 1 segundo.
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !typing && !e.ctrlKey && !e.metaKey && !e.altKey && !document.querySelector('.modal')) {
+        e.preventDefault();
+        const p = player.current;
+        p?.pause();
+        p?.seek(p.currentTime() + (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 1 / 30));
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -236,11 +279,47 @@ export function Editor({ projectId }: { projectId: string }) {
   const styles = allStyles(userStyles);
   const activeWord = project.words.find((w) => time >= w.start && time < Math.max(w.end, w.start + 0.05));
 
+  const controls = (only?: ControlsTab) => <StyleControls style={style} only={only} onChange={(p) => patchStyle(p)} onAiEmphasis={rerunEmphasis} aiBusy={aiBusy} onAnimate={playBlock} />;
+
   return (
     <>
+      {mobile ? (
+        <EditorMobile
+          project={project}
+          file={file}
+          src={src}
+          player={player}
+          layout={layout}
+          style={style}
+          styles={styles}
+          time={time}
+          playing={playing}
+          hasOverrides={hasOverrides}
+          canUndo={history.canUndo()}
+          canRedo={history.canRedo()}
+          onUndo={doUndo}
+          onRedo={doRedo}
+          onTime={onTime}
+          onPlaying={setPlaying}
+          getTime={getTime}
+          onStyle={patchStyle}
+          onWords={(words, coalesce) => update({ words }, { coalesce })}
+          onPreset={(id) => update({ styleId: id, styleOverrides: {} })}
+          onReset={() => update({ styleOverrides: {} })}
+          onToggleEmphasis={style.emphasisMode !== 'none' ? toggleEmphasis : null}
+          onName={(name) => update({ name }, { record: false })}
+          onNameDone={() => void refresh()}
+          onExport={() => setExporting(true)}
+          onSaveStyle={() => setSaveAs(true)}
+          onCopyStyle={() => go({ name: 'style-lab', returnTo: projectId })}
+          onLeave={leave}
+          controls={controls}
+        />
+      ) : (
+        <>
       <header className="topbar">
         <div className="left">
-          <button className="btn btn-ghost btn-sm" onClick={() => go({ name: 'home' })} aria-label="Início">
+          <button className="btn btn-ghost btn-sm" onClick={leave} aria-label="Início">
             <IconBack size={15} /> <span className="hide-sm">Início</span>
           </button>
         </div>
@@ -298,6 +377,7 @@ export function Editor({ projectId }: { projectId: string }) {
                 onChange={(words: Word[]) => update({ words }, { coalesce: true })}
                 onSeek={(t) => player.current?.seek(t)}
                 onToggleEmphasis={style.emphasisMode !== 'none' ? toggleEmphasis : null}
+                focus={focusWord}
               />
             )}
           </div>
@@ -307,10 +387,10 @@ export function Editor({ projectId }: { projectId: string }) {
           <div className="panel-head">
             <h3>Pré-visualização</h3>
             <span className="subtle hide-sm" style={{ fontSize: 12 }}>
-              Arrasta a legenda para a mover · corrige palavras em <b>Texto</b>
+              Arrasta a legenda para a mover · duplo clique para corrigir o texto
             </span>
           </div>
-          <VideoPreview ref={player} src={src} meta={project.meta} layout={layout} style={style} onTime={onTime} onPlaying={setPlaying} onMove={onMove} />
+          <VideoPreview ref={player} src={src} meta={project.meta} layout={layout} style={style} onTime={onTime} onPlaying={setPlaying} onMove={onMove} onOpenCaption={openWord} startAt={time} />
         </section>
 
         <section className="panel p-right">
@@ -328,7 +408,7 @@ export function Editor({ projectId }: { projectId: string }) {
             </span>
           </div>
           <div className="panel-body">
-            <StyleControls style={style} onChange={(p) => patchStyle(p)} onAiEmphasis={rerunEmphasis} aiBusy={aiBusy} />
+            {controls()}
           </div>
         </section>
 
@@ -340,6 +420,8 @@ export function Editor({ projectId }: { projectId: string }) {
             layout={layout}
             time={time}
             playing={playing}
+            getTime={getTime}
+            onOpen={(i) => openWord(layout.pages[i])}
             onSeek={(t) => player.current?.seek(t)}
             toolbar={
               <>
@@ -350,7 +432,7 @@ export function Editor({ projectId }: { projectId: string }) {
                   <IconRedo size={16} />
                 </button>
                 <span className="sep" />
-                <button className="btn btn-sm btn-ghost" title="Começar um bloco novo na palavra atual" onClick={splitHere}>
+                <button className="btn btn-sm btn-ghost" title="Dividir o bloco na palavra atual" onClick={splitHere}>
                   <IconSplit size={15} /> <span className="hide-sm">Dividir aqui</span>
                 </button>
                 {style.emphasisMode !== 'none' && activeWord && (
@@ -363,6 +445,8 @@ export function Editor({ projectId }: { projectId: string }) {
           />
         </section>
       </div>
+        </>
+      )}
 
       {exporting && <ExportDialog file={file} project={project} style={style} onClose={() => setExporting(false)} />}
 
